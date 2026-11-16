@@ -1,0 +1,2 @@
+# SQLx uses the migration file bytes to verify the checksums stored in SQLite.
+Server/crates/platea-server/migrations/*.sql text eol=lf
