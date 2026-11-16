@@ -77,6 +77,7 @@ pub fn router() -> Router<Shared> {
         .route("/Items/{item}/Images/{kind}", get(image).head(image))
         .route("/Items/{item}/Images/{kind}/{index}", get(image_idx).head(image_idx))
         .route("/Items/{item}/PlaybackInfo", get(playback_info).post(playback_info))
+        .route("/Items/{item}/Intros", get(empty_items))
         .route("/Videos/{item}/stream", get(stream).head(stream))
         .route("/Items/{item}/Download", get(download).head(download))
         .route("/Videos/{item}/{file}", get(stream_named).head(stream_named))
