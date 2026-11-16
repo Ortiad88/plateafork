@@ -396,8 +396,9 @@ struct AuthBody {
 }
 
 async fn user_dto(state: &Shared, user_id: i64) -> ApiResult<Value> {
-    let (name, is_admin, last, expires, allow_download, prefs_raw): (String, i64, Option<i64>, Option<i64>, i64, String) =
-        sqlx::query_as("SELECT username, is_admin, last_login_at, expires_at, allow_download, preferences FROM users WHERE id = ?")
+    let (name, is_admin, last, expires, allow_download, prefs_raw, failed_logins, max_streams, max_bitrate):
+        (String, i64, Option<i64>, Option<i64>, i64, String, i64, Option<i64>, Option<i64>) =
+        sqlx::query_as("SELECT username, is_admin, last_login_at, expires_at, allow_download, preferences, failed_logins, max_streams, max_bitrate FROM users WHERE id = ?")
             .bind(user_id)
             .fetch_one(&state.db.read)
             .await?;
@@ -424,6 +425,12 @@ async fn user_dto(state: &Shared, user_id: i64) -> ApiResult<Value> {
             "AudioLanguagePreference": prefs.audio_language,
             "SubtitleLanguagePreference": prefs.subtitle_language,
             "SubtitleMode": sub_mode,
+            "DisplayMissingEpisodes": false,
+            "GroupedFolders": [],
+            "DisplayCollectionsView": true,
+            "EnableLocalPassword": false,
+            "RememberAudioSelections": prefs.remember_tracks,
+            "RememberSubtitleSelections": prefs.remember_tracks,
             "HidePlayedInLatest": prefs.hide_played_in_recent,
             "EnableNextEpisodeAutoPlay": prefs.autoplay_next,
             "OrderedViews": [],
@@ -444,6 +451,22 @@ async fn user_dto(state: &Shared, user_id: i64) -> ApiResult<Value> {
             "EnableUserPreferenceAccess": true,
             "AuthenticationProviderId": "Platea",
             "PasswordResetProviderId": "Platea",
+            "EnableRemoteControlOfOtherUsers": false,
+            "EnableSharedDeviceControl": false,
+            "EnableLiveTvManagement": false,
+            "EnableLiveTvAccess": false,
+            "ForceRemoteSourceTranscoding": false,
+            "EnableContentDeletion": false,
+            "EnableSyncTranscoding": false,
+            "EnableMediaConversion": false,
+            "EnableAllDevices": true,
+            "EnableAllChannels": false,
+            "InvalidLoginAttemptCount": failed_logins,
+            "LoginAttemptsBeforeLockout": if is_admin != 0 { 0 } else { state.settings.get().general.lockout_after_failures },
+            "MaxActiveSessions": if is_admin != 0 { 0 } else { max_streams.unwrap_or(0).min(i64::from(i32::MAX)) },
+            "EnablePublicSharing": false,
+            "RemoteClientBitrateLimit": if is_admin != 0 { 0 } else { max_bitrate.unwrap_or(0).min(i64::from(i32::MAX)) },
+            "SyncPlayAccess": "None",
         },
     }))
 }
@@ -503,6 +526,12 @@ async fn auth_result(
             "ServerId": state.server_id,
             "SupportsRemoteControl": false,
             "PlayableMediaTypes": ["Video"],
+            "LastActivityDate": iso(now_ms()),
+            "LastPlaybackCheckIn": iso(0),
+            "IsActive": true,
+            "SupportsMediaControl": false,
+            "HasCustomDeviceName": false,
+            "SupportedCommands": [],
         },
         "AccessToken": token,
         "ServerId": state.server_id,
@@ -611,10 +640,11 @@ async fn library_dto(state: &Shared, id: i64, name: &str, kind: &str) -> Value {
         .fetch_one(&state.db.read)
         .await
         .unwrap_or(0);
+    let library_id = guid(state, NS_LIBRARY, id);
     json!({
         "Name": name,
         "ServerId": state.server_id,
-        "Id": guid(state, NS_LIBRARY, id),
+        "Id": library_id,
         "Etag": format!("{id}"),
         "Type": "CollectionFolder",
         "CollectionType": if kind == "movies" { "movies" } else { "tvshows" },
@@ -623,7 +653,7 @@ async fn library_dto(state: &Shared, id: i64, name: &str, kind: &str) -> Value {
         "LocationType": "FileSystem",
         "ImageTags": {},
         "BackdropImageTags": [],
-        "UserData": { "PlaybackPositionTicks": 0, "PlayCount": 0, "IsFavorite": false, "Played": false, "Key": format!("lib{id}") },
+        "UserData": { "PlaybackPositionTicks": 0, "PlayCount": 0, "IsFavorite": false, "Played": false, "Key": format!("lib{id}"), "ItemId": library_id },
     })
 }
 
