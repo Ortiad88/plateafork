@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, RefreshCw, Pencil, Trash2, X } from "lucide-react";
+import { Plus, RefreshCw, Pencil, Trash2, X, Ellipsis, Layers, Check, Clock, CircleAlert, ArrowRight } from "lucide-react";
+import { Link } from "react-router-dom";
 import { api, ApiError } from "../../api/client";
-import type { Library, Page } from "../../api/types";
-import { Alert, Badge, Confirm, Dialog, Empty, SelectField, Switch, TextField, toast } from "../../components/ui";
+import type { JobProgress, Library, Overview, Page } from "../../api/types";
+import { Alert, Confirm, Dialog, Empty, SelectField, Switch, TextField, toast } from "../../components/ui";
 import { FolderBrowser } from "../Setup";
 import { useI18n } from "../../i18n";
 
@@ -83,16 +84,37 @@ function LibraryDialog({ lib, onClose }: { lib: Library | null; onClose: () => v
 export default function Libraries() {
   const { t, relative, num } = useI18n();
   const qc = useQueryClient();
-  const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ["libraries", "admin"], queryFn: () => api<Page<Library>>("/api/v1/libraries").then((r) => r.items) });
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["libraries", "admin"],
+    queryFn: () => api<Page<Library>>("/api/v1/libraries").then((r) => r.items),
+    refetchInterval: 8000,
+  });
+  const { data: progress } = useQuery({ queryKey: ["admin", "jobs", "progress"], queryFn: () => api<JobProgress>("/api/v1/admin/jobs/progress"), refetchInterval: 5000 });
+  const { data: overview } = useQuery({ queryKey: ["admin", "overview"], queryFn: () => api<Overview>("/api/v1/admin/overview") });
   const [edit, setEdit] = useState<Library | null | "new">(null);
   const [del, setDel] = useState<Library | null>(null);
   const [confirmMissing, setConfirmMissing] = useState<Library | null>(null);
+  const [actions, setActions] = useState<string | null>(null);
+  const [scanPending, setScanPending] = useState(false);
+  const selected = data?.find((l) => l.id === actions);
+  const scan = async (library?: Library) => {
+    setScanPending(true);
+    try {
+      await api(library ? `/api/v1/libraries/${library.id}/scan` : "/api/v1/libraries/scan-all", { method: "POST" });
+      toast(t("admin.libraries.scanQueued"));
+      qc.invalidateQueries({ queryKey: ["admin", "jobs", "progress"] });
+    } catch (error) {
+      toast((error as ApiError).message || t("errors.network"));
+    } finally {
+      setScanPending(false);
+    }
+  };
   return (
-    <div className="stack-lg">
+    <div className="stack-lg admin-library">
       <div className="page-head" style={{ marginBottom: 0 }}>
         <h1 className="t-h1">{t("admin.libraries.title")}</h1>
         <div className="row">
-          <button className="pl-btn pl-btn--secondary" onClick={async () => { await api("/api/v1/libraries/scan-all", { method: "POST" }); toast(t("admin.libraries.scanQueued")); }}><RefreshCw />{t("admin.libraries.scanAll")}</button>
+          <button className="pl-btn pl-btn--secondary" disabled={scanPending} onClick={() => scan()}><RefreshCw />{t("admin.libraries.scanAll")}</button>
           <button className="pl-btn pl-btn--primary" onClick={() => setEdit("new")}><Plus />{t("admin.libraries.add")}</button>
         </div>
       </div>
@@ -104,41 +126,75 @@ export default function Libraries() {
         </Alert>
       )}
       {data?.length === 0 && <Empty>{t("home.emptyAdmin")}</Empty>}
-      <div className="stack">
-        {data?.map((l) => (
-          <div className="pl-panel panel-pad stack" key={l.id}>
-            <div className="row row--between">
-              <div>
-                <div className="t-h3">{l.name} <Badge>{l.kind === "movies" ? t("library.movies") : t("library.shows")}</Badge> <Badge>{l.scan_profile === "remote" ? t("admin.libraries.remote") : t("admin.libraries.local")}</Badge></div>
-                <div className="t-small subtle">{t(l.kind === "movies" ? "library.countMovies" : "library.countShows", { count: l.item_count })} · {t("admin.libraries.files", { count: l.file_count ?? 0 })}{l.probe_pending ? ` · ${t("admin.libraries.probePending", { count: l.probe_pending })}` : ""}{l.trickplay ? ` · ${t("admin.libraries.trickplayDone", { done: l.trickplay_done ?? 0, total: l.file_count ?? 0 })}` : ""}</div>
-              </div>
-              <div className="row">
-                <button className="pl-btn pl-btn--secondary pl-btn--sm" onClick={async () => { await api(`/api/v1/libraries/${l.id}/scan`, { method: "POST" }); toast(t("admin.libraries.scanQueued")); }}><RefreshCw />{t("admin.libraries.scan")}</button>
-                <button className="pl-btn pl-btn--ghost pl-btn--sm" onClick={async () => { const r = await api<{ queued: number }>(`/api/v1/libraries/${l.id}/refresh-metadata`, { method: "POST" }); toast(t("admin.libraries.refreshMetadataQueued", { count: r.queued })); }}>{t("admin.libraries.refreshMetadata")}</button>
-                <button className="icon-btn" onClick={() => setEdit(l)} aria-label={t("common.edit")}><Pencil /></button>
-                <button className="icon-btn" onClick={() => setDel(l)} aria-label={t("common.delete")}><Trash2 /></button>
-              </div>
-            </div>
-            <div className="t-mono subtle">{l.paths?.join(" · ")}</div>
-            {l.last_scan_status === "mount_missing" ? (
-              <Alert tone="danger">{t("admin.libraries.mountMissing")} <span className="t-mono-sm">{l.last_scan_message}</span></Alert>
-            ) : l.last_scan_status === "missing_held" ? (
-              <Alert tone="danger">
-                {t("admin.libraries.missingHeld", { count: l.missing_held ?? 0 })}
-                <div className="row" style={{ marginTop: 8 }}>
-                  <button className="pl-btn pl-btn--secondary pl-btn--sm" onClick={async () => { await api(`/api/v1/libraries/${l.id}/scan`, { method: "POST" }); toast(t("admin.libraries.scanQueued")); }}><RefreshCw />{t("admin.libraries.rescan")}</button>
-                  <button className="pl-btn pl-btn--danger pl-btn--sm" onClick={() => setConfirmMissing(l)}>{t("admin.libraries.confirmMissing")}</button>
-                </div>
-              </Alert>
-            ) : l.last_scan_at ? (
-              <div className="t-small muted">{t("admin.libraries.lastScan", { when: relative(l.last_scan_at) })}: <span className="t-mono-sm">{l.last_scan_message}</span></div>
-            ) : (
-              <div className="t-small subtle">{t("admin.libraries.neverScanned")}</div>
-            )}
-            {l.scan_interval_minutes ? <div className="t-small subtle">{t("admin.libraries.every", { min: num(l.scan_interval_minutes) })}</div> : null}
-          </div>
-        ))}
-      </div>
+      {!!data?.length && <div className="pl-panel table-wrap">
+        <table className="table admin-library__table">
+          <thead><tr>
+            <th scope="col">{t("library.name")}</th>
+            <th scope="col">{t("admin.libraries.profile")}</th>
+            <th scope="col">{t("admin.libraries.scanDate")}</th>
+            <th scope="col">{t("admin.libraries.pendingAnalyses")}</th>
+            <th scope="col">{t("admin.jobs.status")}</th>
+            <th scope="col" aria-label={t("item.moreActions")} />
+          </tr></thead>
+          <tbody>{data.map((l) => {
+            const scanning = progress?.scans.find((job) => job.library_id === l.id);
+            const mountMissing = l.last_scan_status === "mount_missing";
+            const held = l.last_scan_status === "missing_held";
+            return (
+              <tr key={l.id}>
+                <td data-label={t("library.name")}><Link className="admin-library__name" to={`/library/${l.id}`}><Layers /><strong>{l.name}</strong></Link></td>
+                <td data-label={t("admin.libraries.profile")}>{t(l.scan_profile === "remote" ? "admin.libraries.remote" : "admin.libraries.local")}</td>
+                <td data-label={t("admin.libraries.scanDate")}>{l.last_scan_at ? relative(l.last_scan_at) : "—"}</td>
+                <td data-label={t("admin.libraries.pendingAnalyses")}>{l.probe_pending == null ? "—" : num(l.probe_pending)}</td>
+                <td data-label={t("admin.jobs.status")}>
+                  {scanning ? (
+                    <div className="admin-library__scan-status"><span className="admin-library__badge is-running"><RefreshCw />{t("admin.libraries.scanActive")}</span>
+                      <div><progress aria-label={t("admin.libraries.scanActive")} max={100} value={scanning.percent ?? undefined} />{scanning.percent != null && <span>{num(Math.round(scanning.percent))}%</span>}</div>
+                    </div>
+                  ) : mountMissing || held ? (
+                    <button className="admin-library__badge is-problem" onClick={() => setActions(l.id)}><CircleAlert />{mountMissing ? t("admin.libraries.mountMissing") : t("admin.libraries.confirmMissingTitle", { name: l.name })}</button>
+                  ) : l.last_scan_status === "ok" ? (
+                    <span className="admin-library__badge is-success"><Check />{t("admin.libraries.scanComplete")}</span>
+                  ) : (
+                    <span className="admin-library__badge"><Clock />{l.last_scan_message || t("admin.libraries.neverScanned")}</span>
+                  )}
+                </td>
+                <td className="admin-library__actions"><div className="row">
+                  <button className="pl-btn pl-btn--secondary" disabled={scanPending || !!scanning} onClick={() => scan(l)}><RefreshCw />{t("admin.libraries.scan")}</button>
+                  <button className="icon-btn" onClick={() => setActions(l.id)} aria-label={`${t("item.moreActions")} · ${l.name}`}><Ellipsis /></button>
+                </div></td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      </div>}
+      {overview?.library && (
+        <section className="pl-panel admin-library__review">
+          <div className="panel-head"><h2 className="t-h2">{t("admin.review.title")}</h2></div>
+          <div className="list-row"><span className="spacer">{t("admin.libraries.reviewTitles")}</span><strong>{num(overview.library.review)}</strong><Link className="pl-btn pl-btn--secondary" to="/admin/review">{t("admin.libraries.openReview")}<ArrowRight /></Link></div>
+        </section>
+      )}
+      {selected && <Dialog title={selected.name} onClose={() => setActions(null)}>
+        <span className="t-small subtle">{t(selected.kind === "movies" ? "library.countMovies" : "library.countShows", { count: selected.item_count })} · {t("admin.libraries.files", { count: selected.file_count ?? 0 })}</span>
+        <div className="t-mono admin-library__paths">{selected.paths?.join(" · ")}</div>
+        {selected.trickplay && <span className="t-small muted">{t("admin.libraries.trickplayDone", { done: selected.trickplay_done ?? 0, total: selected.file_count ?? 0 })}</span>}
+        {selected.scan_interval_minutes ? <span className="t-small muted">{t("admin.libraries.every", { min: num(selected.scan_interval_minutes) })}</span> : null}
+        {selected.last_scan_message && <p className="t-small muted">{selected.last_scan_message}</p>}
+        {selected.last_scan_status === "mount_missing" && <Alert tone="danger">{t("admin.libraries.mountMissing")}</Alert>}
+        {selected.last_scan_status === "missing_held" && <Alert tone="danger">{t("admin.libraries.missingHeld", { count: selected.missing_held ?? 0 })}</Alert>}
+        <div className="row">
+          <button className="pl-btn pl-btn--secondary" onClick={() => { setActions(null); setEdit(selected); }}><Pencil />{t("common.edit")}</button>
+          <button className="pl-btn pl-btn--secondary" onClick={async () => {
+            try {
+              const result = await api<{ queued: number }>(`/api/v1/libraries/${selected.id}/refresh-metadata`, { method: "POST" });
+              toast(t("admin.libraries.refreshMetadataQueued", { count: result.queued }));
+              setActions(null);
+            } catch (error) { toast((error as ApiError).message || t("errors.network")); }
+          }}>{t("admin.libraries.refreshMetadata")}</button>
+          {selected.last_scan_status === "missing_held" && <button className="pl-btn pl-btn--danger" onClick={() => { setActions(null); setConfirmMissing(selected); }}>{t("admin.libraries.confirmMissing")}</button>}
+          <button className="pl-btn pl-btn--danger" onClick={() => { setActions(null); setDel(selected); }}><Trash2 />{t("common.delete")}</button>
+        </div>
+      </Dialog>}
       {edit && <LibraryDialog lib={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
       {confirmMissing && <Confirm danger title={t("admin.libraries.confirmMissingTitle", { name: confirmMissing.name })} message={t("admin.libraries.confirmMissingMessage", { count: confirmMissing.missing_held ?? 0 })} confirmLabel={t("admin.libraries.confirmMissing")} onClose={() => setConfirmMissing(null)} onConfirm={async () => { await api(`/api/v1/libraries/${confirmMissing.id}/confirm-missing`, { method: "POST" }); toast(t("admin.libraries.scanQueued")); qc.invalidateQueries(); }} />}
       {del && <Confirm danger title={t("admin.libraries.deleteTitle", { name: del.name })} message={t("admin.libraries.deleteMessage")} confirmLabel={t("common.delete")} onClose={() => setDel(null)} onConfirm={async () => { await api(`/api/v1/libraries/${del.id}`, { method: "DELETE" }); qc.invalidateQueries(); }} />}

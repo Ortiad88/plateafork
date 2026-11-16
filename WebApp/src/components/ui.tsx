@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import type React from "react";
 import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
-import { X, Check, AlertTriangle, Info, CircleAlert } from "lucide-react";
+import { X, Check, AlertTriangle, Info, CircleAlert, ChevronDown } from "lucide-react";
 import { Mark } from "./Logo";
 import { useT, type MessageKey } from "../i18n";
 import type { Method } from "../api/types";
@@ -64,6 +64,7 @@ export function SelectField({ label, hint, value, onChange, options }: { label: 
             <option key={o.value} value={o.value}>{o.label}</option>
           ))}
         </select>
+        <ChevronDown className="select-chevron" aria-hidden="true" />
       </span>
       {hint && <span className="pl-field__hint">{hint}</span>}
     </label>
@@ -99,6 +100,7 @@ export function Switch({ checked, onChange, label, hint, disabled }: { checked: 
 
 export function Dialog({ title, onClose, children, footer, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const t = useT();
+  const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   // onClose arriva spesso come funzione nuova a ogni render: in un ref, così l'effetto gira una volta sola
   // e il focus va sulla finestra solo all'apertura (non a ogni tasto premuto in un campo).
@@ -113,9 +115,9 @@ export function Dialog({ title, onClose, children, footer, wide }: { title: Reac
   // Sempre sopra tutta la pagina: dentro un contenitore con overflow o trasformazioni verrebbe tagliata.
   return createPortal(
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`dialog${wide ? " dialog--wide" : ""}`} role="dialog" aria-modal="true" tabIndex={-1} ref={ref}>
+      <div className={`dialog${wide ? " dialog--wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} ref={ref}>
         <div className="row row--between">
-          <h2 className="t-h3">{title}</h2>
+          <h2 id={titleId} className="t-h3">{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label={t("common.close")}><X /></button>
         </div>
         {children}

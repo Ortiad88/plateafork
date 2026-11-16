@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Play, Check, Heart, SearchCheck, RefreshCw, Pencil, ListPlus, Download, Upload, Clapperboard, X, Library, Trash2 } from "lucide-react";
+import { Play, Check, Bookmark, ArrowLeft, SearchCheck, RefreshCw, Pencil, ListPlus, Download, Upload, Clapperboard, X, Library, Trash2 } from "lucide-react";
 import { AddToPlaylist } from "./Playlists";
 import { api, ApiError, getToken, imageUrl, mediaUrl, serverUrl } from "../api/client";
 import type { Candidate, Item as ItemT, ItemDetail, MediaFile, MissingEpisode, Page } from "../api/types";
 import { PosterCard } from "../components/PosterCard";
+import { useLibraries } from "../components/Layout";
 import { Alert, Badge, Dialog, TextField, toast, SelectField, Confirm } from "../components/ui";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
@@ -302,6 +303,7 @@ export default function ItemPage() {
   const [fileIdx, setFileIdx] = useState(0);
   const [dialog, setDialog] = useState<"identify" | "edit" | "playlist" | "collection" | "renameCollection" | "deleteCollection" | null>(null);
   const { data: item, error } = useQuery({ queryKey: ["item", id], queryFn: () => api<ItemDetail>(`/api/v1/items/${id}`) });
+  const { data: libraries } = useLibraries();
   const seriesId = item?.kind === "series" ? item.id : item?.kind === "season" ? item.parent_id : null;
   const { data: seasons } = useQuery({ queryKey: ["items", "children", seriesId], queryFn: () => api<Page<ItemT>>(`/api/v1/items/${seriesId}/children`).then((r) => r.items), enabled: !!seriesId });
   const currentSeason = season ?? (item?.kind === "season" ? item.id : seasons?.find((s) => (s.unplayed_count ?? 0) > 0 && (s.index_number ?? 0) > 0)?.id ?? seasons?.[0]?.id ?? null);
@@ -325,13 +327,19 @@ export default function ItemPage() {
   if (!item) return null;
 
   const isPlayable = item.kind === "movie" || item.kind === "episode";
-  const nextEpisode = episodes?.find((e) => !e.user_data.played) ?? episodes?.[0];
-  const resume = isPlayable && item.user_data.position_ms > 0 && !item.user_data.played;
+  const nextEpisode = episodes?.find((e) => e.available && !e.user_data.played) ?? episodes?.find((e) => e.available);
+  const playItem = isPlayable ? item : nextEpisode;
+  const resume = !!playItem && playItem.user_data.position_ms > 0 && !playItem.user_data.played;
+  const library = libraries?.find((l) => l.id === item.library_id);
   const files = item.files ?? [];
   const file = files[fileIdx];
   const toggle = async (what: "played" | "favorite", on: boolean) => {
-    await api(`/api/v1/items/${item.id}/${what}`, { method: on ? "POST" : "DELETE" });
-    qc.invalidateQueries();
+    try {
+      await api(`/api/v1/items/${item.id}/${what}`, { method: on ? "POST" : "DELETE" });
+      qc.invalidateQueries();
+    } catch (error) {
+      toast((error as ApiError).message || t("errors.network"));
+    }
   };
   const play = () => {
     if (isPlayable) nav(`/play/${item.id}${file ? `?file=${file.id}` : ""}`);
@@ -346,87 +354,105 @@ export default function ItemPage() {
     item.kind === "series" && seasons ? t("item.seasons", { count: seasons.filter((s) => (s.index_number ?? 0) > 0).length }) : null,
     item.kind === "collection" && members ? t("item.collectionCount", { count: members.length }) : null,
   ].filter(Boolean);
+  const playbackLabel = isPlayable
+    ? (resume ? t("item.resumeFrom", { time: duration(item.user_data.position_ms) }) : t("player.play"))
+    : `${t(resume ? "hero.resumeAction" : "player.play")} S${nextEpisode?.parent_index_number ?? 0} E${nextEpisode?.index_number ?? 0}`;
+  const languages = (tracks: { language: string | null }[]) => [...new Set(tracks.flatMap(({ language }) => language ? [language.toUpperCase()] : []))].join(" · ");
 
   return (
-    <div className="detail">
-      <div className="detail__backdrop">{(item.images.backdrop || item.images.still) && <img src={imageUrl(item.images.backdrop ?? item.images.still, 1280)} alt="" />}</div>
-      <div className="detail__body">
-        <div className="detail__poster">
-          <div className="pl-poster__art" style={{ background: item.images.poster_color ?? undefined }}>{item.images.poster && <img src={imageUrl(item.images.poster, 400)} alt="" />}</div>
-        </div>
-        <div className="detail__info">
-          {item.series_title && item.series_id && <Link to={`/item/${item.series_id}`} className="t-label">{item.series_title}</Link>}
-          {item.images.logo && item.kind !== "episode" ? <img className="detail__logo" src={imageUrl(item.images.logo, 500)} alt={item.title} /> : <h1 className="t-display">{item.title}</h1>}
-          <div className="detail__meta t-small">{meta.map((m, i) => <span key={i}>{m}</span>)}</div>
-          {item.genres.length > 0 && <div className="chips">{item.genres.map((g) => <Link key={g} to={`/browse?genre=${encodeURIComponent(g)}`} className="chip-link"><Badge>{g}</Badge></Link>)}</div>}
-          {item.studios.length > 0 && item.kind !== "episode" && (
-            <div className="t-small muted">{t("item.studios")} {item.studios.slice(0, 4).map((s, i) => <span key={s}>{i > 0 && ", "}<Link to={`/browse?studio=${encodeURIComponent(s)}`}>{s}</Link></span>)}</div>
-          )}
-          {item.collections && item.collections.length > 0 && (
-            <div className="t-small muted">{t("item.partOf")} {item.collections.map((c, i) => <span key={c.id}>{i > 0 && ", "}<Link to={`/item/${c.id}`}>{c.title}</Link></span>)}</div>
-          )}
-          {me?.permissions.expired && <Alert tone="warning">{t("item.expired")}</Alert>}
-          {trailer && (
-            <Dialog wide title={trailer.name ?? t("item.trailer")} onClose={() => setTrailer(null)}
-              footer={item.trailers!.length > 1 ? <>{item.trailers!.map((tr, i) => <button key={tr.key} className={`pl-btn pl-btn--sm ${tr.key === trailer.key ? "pl-btn--primary" : "pl-btn--ghost"}`} onClick={() => setTrailer(tr)}>{tr.name ?? `${t("item.trailer")} ${i + 1}`}</button>)}</> : undefined}>
-              <div className="trailer-frame">
-                <iframe src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(trailer.key)}?autoplay=1&rel=0`} title={trailer.name ?? t("item.trailer")} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
-              </div>
-            </Dialog>
-          )}
-          <div className="detail__actions">
-            {(isPlayable || nextEpisode) && !me?.permissions.expired && (
-              <>
-                <button className="pl-btn pl-btn--play" onClick={play} aria-label={t("player.play")}><Play fill="currentColor" /></button>
-                <span className="t-label">
-                  {resume ? t("item.resumeFrom", { time: duration(item.user_data.position_ms) }) : isPlayable ? t("player.play") : nextEpisode ? `${t("player.play")} S${nextEpisode.parent_index_number} · E${nextEpisode.index_number}` : ""}
-                </span>
-              </>
-            )}
-            {item.trailers && item.trailers.length > 0 && (
-              <button className="pl-btn pl-btn--secondary" onClick={() => setTrailer(item.trailers![0])}><Clapperboard size={18} /> {t("item.trailer")}</button>
-            )}
-            <span className="spacer" />
-            {item.kind !== "collection" && <>
-            <button className={`icon-btn${item.user_data.played ? " on" : ""}`} onClick={() => toggle("played", !item.user_data.played)} aria-label={item.user_data.played ? t("item.markUnplayed") : t("item.markPlayed")} title={item.user_data.played ? t("item.markUnplayed") : t("item.markPlayed")}><Check /></button>
-            <button className={`icon-btn${item.user_data.favorite ? " on" : ""}`} onClick={() => toggle("favorite", !item.user_data.favorite)} aria-label={t("item.favorite")} title={t("item.favorite")}><Heart fill={item.user_data.favorite ? "currentColor" : "none"} /></button>
-            </>}
-            {isPlayable && me?.permissions.allow_download && !me.permissions.expired && (
-              <button className="icon-btn" aria-label={t("item.download")} title={t("item.download")} onClick={async () => {
-                try {
-                  // Link firmato: il browser scarica il file originale direttamente dal server, con ripresa.
-                  const r = await api<{ url: string; name: string; size: number }>(`/api/v1/items/${item.id}/download`, { body: { file_id: file?.id } });
-                  const a = document.createElement("a");
-                  a.href = mediaUrl(r.url)!;
-                  a.download = r.name;
-                  document.body.appendChild(a);
-                  a.click();
-                  a.remove();
-                  toast(t("item.downloadStarted", { name: r.name }));
-                } catch (e) { toast((e as ApiError).message); }
-              }}><Download /></button>
-            )}
-            <button className="icon-btn" onClick={() => setDialog("playlist")} aria-label={t("playlist.addTo")} title={t("playlist.addTo")}><ListPlus /></button>
-            {me?.is_admin && (item.kind === "movie" || item.kind === "series") && (
-              <>
-                <button className="icon-btn" onClick={() => setDialog("collection")} aria-label={t("collection.addTo")} title={t("collection.addTo")}><Library /></button>
-                <button className="icon-btn" onClick={() => setDialog("identify")} aria-label={t("item.identify")} title={t("item.identify")}><SearchCheck /></button>
-                <button className="icon-btn" onClick={async () => { await api(`/api/v1/items/${item.id}/refresh`, { method: "POST" }); toast(t("item.refreshQueued")); }} aria-label={t("item.refresh")} title={t("item.refresh")}><RefreshCw /></button>
-              </>
-            )}
-            {me?.is_admin && item.manual_collection && <>
-              <button className="icon-btn" onClick={() => setDialog("renameCollection")} aria-label={t("collection.rename")} title={t("collection.rename")}><Pencil /></button>
-              <button className="icon-btn" onClick={() => setDialog("deleteCollection")} aria-label={t("collection.delete")} title={t("collection.delete")}><Trash2 /></button>
-            </>}
-            {me?.is_admin && !item.manual_collection && <button className="icon-btn" onClick={() => setDialog("edit")} aria-label={t("item.edit")} title={t("item.edit")}><Pencil /></button>}
+    <div className={`detail detail--${item.kind}`}>
+      <div className="detail__hero">
+        <div className="detail__backdrop">{(item.images.backdrop || item.images.still) && <img src={imageUrl(item.images.backdrop ?? item.images.still, 1440)} alt="" fetchPriority="high" />}</div>
+        {library && <Link to={`/library/${library.id}`} className="detail__library"><ArrowLeft />{library.name}</Link>}
+        <div className="detail__body">
+          <div className="detail__poster">
+            <div className="pl-poster__art" style={{ background: item.images.poster_color ?? undefined }}>{item.images.poster && <img src={imageUrl(item.images.poster, 400)} alt="" />}</div>
           </div>
-          {item.tagline && <div className="t-label muted">{item.tagline}</div>}
-          {item.overview && <p className="t-body-lg muted" style={{ margin: 0 }}>{item.overview}</p>}
-          {item.match_state === "review" && me?.is_admin && <Alert tone="warning">{t("item.needsReview")}</Alert>}
+          <div className="detail__info">
+            {item.series_title && item.series_id && <Link to={`/item/${item.series_id}`} className="t-label">{item.series_title}</Link>}
+            <h1 className="t-display">{item.images.logo && item.kind !== "episode" ? <img className="detail__logo" src={imageUrl(item.images.logo, 500)} alt={item.title} /> : item.title}</h1>
+            {meta.length > 0 && <p className="detail__meta">{meta.join(" · ")}</p>}
+            {item.genres.length > 0 && <div className="chips">{item.genres.map((g) => <Link key={g} to={`/browse?genre=${encodeURIComponent(g)}`} className="chip-link"><Badge>{g}</Badge></Link>)}</div>}
+            {item.studios.length > 0 && item.kind !== "episode" && (
+              <div className="t-small muted">{t("item.studios")} {item.studios.slice(0, 4).map((s, i) => <span key={s}>{i > 0 && ", "}<Link to={`/browse?studio=${encodeURIComponent(s)}`}>{s}</Link></span>)}</div>
+            )}
+            {item.collections && item.collections.length > 0 && (
+              <div className="t-small muted">{t("item.partOf")} {item.collections.map((c, i) => <span key={c.id}>{i > 0 && ", "}<Link to={`/item/${c.id}`}>{c.title}</Link></span>)}</div>
+            )}
+            {me?.permissions.expired && <Alert tone="warning">{t("item.expired")}</Alert>}
+            {item.tagline && <div className="t-label muted">{item.tagline}</div>}
+            {item.overview && <p className="detail__synopsis t-body-lg">{item.overview}</p>}
+            {trailer && (
+              <Dialog wide title={trailer.name ?? t("item.trailer")} onClose={() => setTrailer(null)}
+                footer={item.trailers!.length > 1 ? <>{item.trailers!.map((tr, i) => <button key={tr.key} className={`pl-btn pl-btn--sm ${tr.key === trailer.key ? "pl-btn--primary" : "pl-btn--ghost"}`} onClick={() => setTrailer(tr)}>{tr.name ?? `${t("item.trailer")} ${i + 1}`}</button>)}</> : undefined}>
+                <div className="trailer-frame">
+                  <iframe src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(trailer.key)}?autoplay=1&rel=0`} title={trailer.name ?? t("item.trailer")} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+                </div>
+              </Dialog>
+            )}
+            <div className="detail__actions">
+              {playItem?.available && !me?.permissions.expired && (
+                <button className="pl-btn pl-btn--primary pl-btn--lg" onClick={play}><Play fill="currentColor" />{playbackLabel}</button>
+              )}
+              {item.kind !== "collection" && (
+                <button className="pl-btn pl-btn--secondary pl-btn--lg" aria-pressed={item.user_data.favorite} onClick={() => toggle("favorite", !item.user_data.favorite)}>
+                  <Bookmark fill={item.user_data.favorite ? "currentColor" : "none"} />{t(item.user_data.favorite ? "home.saved" : "nav.myList")}
+                </button>
+              )}
+              {item.trailers && item.trailers.length > 0 && (
+                <button className="pl-btn pl-btn--secondary pl-btn--lg" onClick={() => setTrailer(item.trailers![0])}><Clapperboard size={18} /> {t("item.trailer")}</button>
+              )}
+            </div>
+            <div className="detail__tools">
+              {item.kind !== "collection" && <>
+              <button className={`icon-btn${item.user_data.played ? " on" : ""}`} onClick={() => toggle("played", !item.user_data.played)} aria-label={item.user_data.played ? t("item.markUnplayed") : t("item.markPlayed")} title={item.user_data.played ? t("item.markUnplayed") : t("item.markPlayed")}><Check /></button>
+              </>}
+              {isPlayable && me?.permissions.allow_download && !me.permissions.expired && (
+                <button className="icon-btn" aria-label={t("item.download")} title={t("item.download")} onClick={async () => {
+                  try {
+                    // Link firmato: il browser scarica il file originale direttamente dal server, con ripresa.
+                    const r = await api<{ url: string; name: string; size: number }>(`/api/v1/items/${item.id}/download`, { body: { file_id: file?.id } });
+                    const a = document.createElement("a");
+                    a.href = mediaUrl(r.url)!;
+                    a.download = r.name;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    toast(t("item.downloadStarted", { name: r.name }));
+                  } catch (e) { toast((e as ApiError).message); }
+                }}><Download /></button>
+              )}
+              <button className="icon-btn" onClick={() => setDialog("playlist")} aria-label={t("playlist.addTo")} title={t("playlist.addTo")}><ListPlus /></button>
+              {me?.is_admin && (item.kind === "movie" || item.kind === "series") && (
+                <>
+                  <button className="icon-btn" onClick={() => setDialog("collection")} aria-label={t("collection.addTo")} title={t("collection.addTo")}><Library /></button>
+                  <button className="icon-btn" onClick={() => setDialog("identify")} aria-label={t("item.identify")} title={t("item.identify")}><SearchCheck /></button>
+                  <button className="icon-btn" onClick={async () => { await api(`/api/v1/items/${item.id}/refresh`, { method: "POST" }); toast(t("item.refreshQueued")); }} aria-label={t("item.refresh")} title={t("item.refresh")}><RefreshCw /></button>
+                </>
+              )}
+              {me?.is_admin && item.manual_collection && <>
+                <button className="icon-btn" onClick={() => setDialog("renameCollection")} aria-label={t("collection.rename")} title={t("collection.rename")}><Pencil /></button>
+                <button className="icon-btn" onClick={() => setDialog("deleteCollection")} aria-label={t("collection.delete")} title={t("collection.delete")}><Trash2 /></button>
+              </>}
+              {me?.is_admin && !item.manual_collection && <button className="icon-btn" onClick={() => setDialog("edit")} aria-label={t("item.edit")} title={t("item.edit")}><Pencil /></button>}
+            </div>
+            {item.match_state === "review" && me?.is_admin && <Alert tone="warning">{t("item.needsReview")}</Alert>}
+          </div>
         </div>
       </div>
 
       <div className="detail__content stack-lg">
+        {file && (
+          <div className="detail__media">
+            {files.length > 1 ? (
+              <SelectField label={t("item.version")} value={String(fileIdx)} onChange={(value) => setFileIdx(Number(value))} options={files.map((f, i) => ({ value: String(i), label: f.version_label ?? f.name }))} />
+            ) : (
+              <div><span className="t-small muted">{t("item.version")}</span><strong>{file.version_label ?? file.container?.toUpperCase() ?? file.name}</strong></div>
+            )}
+            <div><span className="t-small muted">{t("item.audio")}</span><strong>{languages(file.audio) || file.audio.map((track) => track.codec.toUpperCase()).join(" · ") || "—"}</strong></div>
+            <div><span className="t-small muted">{t("item.subtitles")}</span><strong>{languages(file.subtitles) || (file.subtitles.length ? String(file.subtitles.length) : "—")}</strong></div>
+          </div>
+        )}
         {members && members.length > 0 && (
           <section className="stack">
             <h2 className="t-h3">{t("item.collectionMovies")}</h2>
@@ -462,55 +488,55 @@ export default function ItemPage() {
         )}
 
         {seasons && seasons.length > 0 && (
-          <section>
-            <div className="tabs" role="tablist">
-              {seasons.map((s) => (
-                <button key={s.id} role="tab" aria-selected={s.id === currentSeason} className={`tab${s.id === currentSeason ? " active" : ""}`} onClick={() => setSeason(s.id)}>{s.title}</button>
-              ))}
+          <section className="detail__episode-section">
+            <div className="detail__episode-head">
+              <h2 className="t-h2">{t("item.episodeList")}</h2>
+              <SelectField label={t("item.seasonSelect")} value={currentSeason ?? ""} onChange={setSeason} options={seasons.map((s) => ({ value: s.id, label: s.title }))} />
             </div>
             <div className="episodes">
-              {episodeRows.map((row) => row.kind === "missing" ? (
-                <div key={`m${row.m.episode}`} className="episode episode--missing">
-                  <div className="episode__still" />
-                  <div style={{ minWidth: 0 }}>
-                    <div className="t-label">{row.m.episode}. {row.m.title ?? t("item.episodeN", { n: row.m.episode })} <Badge>{t("item.missing")}</Badge></div>
-                    <div className="t-small subtle">{row.m.air_date ? date(row.m.air_date) : ""}</div>
-                    {row.m.overview && <div className="t-small muted" style={{ marginTop: 4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{row.m.overview}</div>}
+              {episodeRows.map((row) => {
+                if (row.kind === "missing") return (
+                  <div key={`m${row.m.episode}`} className="episode episode--missing">
+                    <div className="episode__still" />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="t-label">{row.m.episode}. {row.m.title ?? t("item.episodeN", { n: row.m.episode })} <Badge>{t("item.missing")}</Badge></div>
+                      <div className="t-small subtle">{row.m.air_date ? date(row.m.air_date) : ""}</div>
+                      {row.m.overview && <p className="episode__summary t-small muted">{row.m.overview}</p>}
+                    </div>
+                    <span />
                   </div>
-                  <span />
-                </div>
-              ) : ((e) => (
-                <div key={e.id} className="episode" onClick={() => nav(`/item/${e.id}`)} role="link" tabIndex={0} onKeyDown={(k) => k.key === "Enter" && nav(`/item/${e.id}`)}>
-                  <div className="episode__still">
-                    {(e.images.still) && <img src={imageUrl(e.images.still, 300)} alt="" loading="lazy" />}
-                    {e.runtime_ms && e.user_data.position_ms > 0 && !e.user_data.played && <div className="pl-poster__progress"><span style={{ width: `${Math.min(100, (e.user_data.position_ms / e.runtime_ms) * 100)}%` }} /></div>}
-                    {e.user_data.played && <div className="pl-poster__watched"><Check strokeWidth={3} /></div>}
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="t-label">{e.index_number}. {e.title}</div>
-                    <div className="t-small subtle">{[e.premiere_date ? date(e.premiere_date) : null, e.runtime_ms ? duration(e.runtime_ms) : null].filter(Boolean).join(" · ")}</div>
-                    {e.overview && <div className="t-small muted" style={{ marginTop: 4, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{e.overview}</div>}
-                  </div>
-                  <button className="icon-btn" onClick={(ev) => { ev.stopPropagation(); nav(`/play/${e.id}`); }} aria-label={t("player.play")}><Play /></button>
-                </div>
-              ))(row.e))}
+                );
+                const { e } = row;
+                return (
+                  <article key={e.id} className="episode episode--card">
+                    <Link to={`/item/${e.id}`} className="episode__link">
+                      <div className="episode__still">
+                        {e.images.still && <img src={imageUrl(e.images.still, 300)} alt="" loading="lazy" />}
+                      </div>
+                      <div className="episode__description">
+                        <div className="t-label">{e.index_number}. {e.title}</div>
+                        {e.user_data.played && <span className="episode__watched"><Check />{t("item.watched")}</span>}
+                        {e.runtime_ms && e.user_data.position_ms > 0 && !e.user_data.played && <progress className="episode__progress" aria-label={t("player.position")} max={e.runtime_ms} value={Math.min(e.runtime_ms, e.user_data.position_ms)} />}
+                        {e.overview && <p className="episode__summary t-small muted">{e.overview}</p>}
+                      </div>
+                    </Link>
+                    <span className="episode__time muted">{e.runtime_ms ? duration(e.runtime_ms) : ""}</span>
+                    {e.available ? <Link className="icon-btn episode__play" to={`/play/${e.id}`} aria-label={`${t("player.play")} · ${e.title}`}><Play fill="currentColor" /></Link> : <span className="t-small subtle episode__disabled">{t("item.unavailable")}</span>}
+                  </article>
+                );
+              })}
             </div>
           </section>
         )}
 
-        {files.length > 0 && (
-          <section className="stack">
-            <div className="row row--between">
-              <h2 className="t-h3">{t("item.technical")}</h2>
-              {files.length > 1 && (
-                <select className="select t-small" style={{ flex: "none" }} value={fileIdx} onChange={(e) => setFileIdx(Number(e.target.value))} aria-label={t("item.version")}>
-                  {files.map((f, i) => <option key={f.id} value={i}>{f.version_label ?? f.name}</option>)}
-                </select>
-              )}
+        {file && (
+          <details className="detail__technical pl-panel panel-pad">
+            <summary className="t-h3">{t("item.technical")}</summary>
+            <div className="stack">
+              <TechInfo file={file} />
+              {me?.is_admin && isPlayable && <SubtitleTools item={item} file={file} />}
             </div>
-            {file && <TechInfo file={file} />}
-            {file && me?.is_admin && (item.kind === "movie" || item.kind === "episode") && <SubtitleTools item={item} file={file} />}
-          </section>
+          </details>
         )}
 
         {item.people.length > 0 && (
@@ -530,8 +556,8 @@ export default function ItemPage() {
 
         {similar && similar.length > 0 && (
           <section className="stack">
-            <h2 className="t-h3">{t("item.similar")}</h2>
-            <div className="poster-row">{similar.map((s) => <PosterCard key={s.id} item={s} />)}</div>
+            <h2 className="t-h2">{t("item.similar")}</h2>
+            <div className="poster-row detail__similar">{similar.map((s) => <PosterCard key={s.id} item={s} />)}</div>
           </section>
         )}
 
