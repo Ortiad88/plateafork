@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Home, Search, Film, Tv, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, Bookmark, Layers, PanelLeftClose, PanelLeftOpen, ArrowLeft, ArrowUp, Network } from "lucide-react";
+import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, Bookmark, Layers, PanelLeftClose, PanelLeftOpen, ArrowLeft, ArrowUp, Network } from "lucide-react";
 import { Logo, Mark, useServerName } from "./Logo";
 import { api, mediaUrl } from "../api/client";
 import type { Library, Page } from "../api/types";
@@ -96,7 +96,6 @@ export function Layout() {
   const nav = useNavigate();
   const { data: libs } = useLibraries();
   const { pathname } = useLocation();
-  const [params] = useSearchParams();
   const inAdmin = pathname.startsWith("/admin");
   const isHome = pathname === "/";
   const serverName = useServerName();
@@ -119,10 +118,6 @@ export function Layout() {
           <nav className="nav" aria-label={t("nav.main")}>
             <NavLink to="/" end className={link} {...tip(t("nav.home"))}><Home /><span className="nav__label">{t("nav.home")}</span></NavLink>
             {(!isHome || collapsed) && <NavLink to="/search" className={link} {...tip(t("nav.search"))}><Search /><span className="nav__label">{t("nav.search")}</span></NavLink>}
-            {([{ kind: "movies", Icon: Film }, { kind: "shows", Icon: Tv }] as const).map(({ kind, Icon }) => {
-              const active = pathname === "/libraries" && params.get("kind") === kind;
-              return <Link key={kind} to={`/libraries?kind=${kind}`} aria-current={active ? "page" : undefined} className={link({ isActive: active })} {...tip(t(`library.${kind}`))}><Icon /><span className="nav__label">{t(`library.${kind}`)}</span></Link>;
-            })}
             <NavLink to="/my-list" className={link} {...tip(t("nav.myList"))}><Bookmark /><span className="nav__label">{t("nav.myList")}</span></NavLink>
           </nav>
           <nav className="nav__group sidebar__libraries" aria-label={t("nav.libraries")}>
