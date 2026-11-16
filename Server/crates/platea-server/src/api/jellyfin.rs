@@ -174,6 +174,7 @@ const NS_ITEM: &str = "0000000000000000";
 const NS_LIBRARY: &str = "1000000000000000";
 const NS_USER: &str = "2000000000000000";
 const NS_PERSON: &str = "3000000000000000";
+const NS_STUDIO: &str = "4000000000000000";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Ref {
@@ -1153,7 +1154,7 @@ async fn detail_dto(state: &Shared, user: &AuthUser, id: i64) -> ApiResult<Value
         .bind(meta_id)
         .fetch_all(&state.db.read)
         .await?;
-    let studios: Vec<String> = sqlx::query_scalar("SELECT s.name FROM item_studios x JOIN studios s ON s.id = x.studio_id WHERE x.item_id = ?")
+    let studios: Vec<(i64, String)> = sqlx::query_as("SELECT s.id, s.name FROM item_studios x JOIN studios s ON s.id = x.studio_id WHERE x.item_id = ?")
         .bind(meta_id)
         .fetch_all(&state.db.read)
         .await?;
@@ -1170,7 +1171,7 @@ async fn detail_dto(state: &Shared, user: &AuthUser, id: i64) -> ApiResult<Value
     let trailers: Vec<Value> = trailers.and_then(|t| serde_json::from_str::<Vec<Value>>(&t).ok()).unwrap_or_default();
     let o = v.as_object_mut().unwrap();
     o.insert("Genres".into(), json!(genres));
-    o.insert("Studios".into(), json!(studios.iter().map(|s| json!({ "Name": s })).collect::<Vec<_>>()));
+    o.insert("Studios".into(), json!(studios.into_iter().map(|(id, name)| json!({ "Name": name, "Id": guid(state, NS_STUDIO, id) })).collect::<Vec<_>>()));
     o.insert("Taglines".into(), json!(tagline.into_iter().collect::<Vec<_>>()));
     // Trailer YouTube: Infuse e le app Jellyfin li mostrano come "Trailer".
     o.insert(
