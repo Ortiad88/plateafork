@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Home, Search, Film, Tv, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, User, Info, LogOut, Library as LibraryIcon, ListVideo, PanelLeftClose, PanelLeftOpen, ArrowUp, Network } from "lucide-react";
+import { Home, Search, Film, Tv, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, Bookmark, Layers, PanelLeftClose, PanelLeftOpen, ArrowUp, Network } from "lucide-react";
 import { Logo, Mark, useServerName } from "./Logo";
 import { api, mediaUrl } from "../api/client";
 import type { Library, Page } from "../api/types";
@@ -95,14 +95,17 @@ export function Layout() {
   const { me, logout } = useSession();
   const nav = useNavigate();
   const { data: libs } = useLibraries();
-  const inAdmin = useLocation().pathname.startsWith("/admin");
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  const inAdmin = pathname.startsWith("/admin");
+  const isHome = pathname === "/";
   const serverName = useServerName();
   const [collapsed, toggleCollapsed] = useCollapsed();
   const link = ({ isActive }: { isActive: boolean }) => `nav__item${isActive ? " active" : ""}`;
   // Compresso: solo icone, il nome nel tooltip e per i lettori di schermo.
   const tip = (label: string) => (collapsed ? { title: label, "aria-label": label } : {});
   return (
-    <div className={`app${collapsed ? " app--collapsed" : ""}`}>
+    <div className={`app${collapsed ? " app--collapsed" : ""}${isHome ? " app--home" : ""}`}>
       <aside className="sidebar">
         <div className="sidebar__logo">
           {collapsed ? <Link to="/" className="logo" aria-label={serverName} title={serverName}><Mark /></Link> : <Logo />}
@@ -112,16 +115,23 @@ export function Layout() {
         </div>
         <nav className="nav" aria-label={t("nav.main")}>
           <NavLink to="/" end className={link} {...tip(t("nav.home"))}><Home /><span className="nav__label">{t("nav.home")}</span></NavLink>
-          <NavLink to="/search" className={link} {...tip(t("nav.search"))}><Search /><span className="nav__label">{t("nav.search")}</span></NavLink>
-          <NavLink to="/playlists" className={link} {...tip(t("nav.playlists"))}><ListVideo /><span className="nav__label">{t("nav.playlists")}</span></NavLink>
+          {(!isHome || collapsed) && <NavLink to="/search" className={link} {...tip(t("nav.search"))}><Search /><span className="nav__label">{t("nav.search")}</span></NavLink>}
+          {([{ kind: "movies", Icon: Film }, { kind: "shows", Icon: Tv }] as const).map(({ kind, Icon }) => {
+            const active = pathname === "/libraries" && params.get("kind") === kind;
+            return <Link key={kind} to={`/libraries?kind=${kind}`} aria-current={active ? "page" : undefined} className={link({ isActive: active })} {...tip(t(`library.${kind}`))}><Icon /><span className="nav__label">{t(`library.${kind}`)}</span></Link>;
+          })}
+          <NavLink to="/my-list" className={link} {...tip(t("nav.myList"))}><Bookmark /><span className="nav__label">{t("nav.myList")}</span></NavLink>
+        </nav>
+        <nav className="nav__group sidebar__libraries" aria-label={t("nav.libraries")}>
+          <Link to="/libraries" className="sidebar__group-title" {...tip(t("nav.libraries"))}><LibraryIcon /><span className="nav__label">{t("nav.libraries")}</span></Link>
           {libs?.map((l) => (
             <NavLink key={l.id} to={`/library/${l.id}`} className={link} {...tip(l.name)}>
-              {l.kind === "movies" ? <Film /> : <Tv />}
+              <Layers />
               <span className="nav__label">{l.name}</span>
             </NavLink>
           ))}
         </nav>
-        {me?.is_admin && (
+        {me?.is_admin && inAdmin && (
           <nav className="nav__group" aria-label={t("nav.admin")}>
             <span className="pl-eyebrow">{t("nav.admin")}</span>
             {ADMIN_LINKS.map(({ to, icon: Icon, label, ...rest }) => (
@@ -130,6 +140,7 @@ export function Layout() {
           </nav>
         )}
         <div className="sidebar__foot">
+          {me?.is_admin && !inAdmin && <NavLink to="/admin" className={link} {...tip(t("nav.admin"))}><Settings /><span className="nav__label">{t("nav.admin")}</span></NavLink>}
           <NavLink to="/account" className={link} {...tip(me?.username ?? "")}><Avatar name={me?.username ?? ""} url={me?.avatar ?? null} size={22} /><span className="nav__label">{me?.username}</span></NavLink>
           <NavLink to="/about" className={link} {...tip(t("nav.about"))}><Info /><span className="nav__label">{t("nav.about")}</span></NavLink>
           <button className="nav__item nav__button" {...tip(t("nav.logout"))} onClick={async () => { await logout(); nav("/login"); }}>
@@ -140,7 +151,10 @@ export function Layout() {
       <div className="app__content">
         <header className="topbar">
           <Logo />
-          <NavLink to="/account" className="icon-btn" aria-label={t("nav.account")}><Avatar name={me?.username ?? ""} url={me?.avatar ?? null} size={30} /></NavLink>
+          <div className="topbar__actions">
+            {me?.is_admin && <NavLink to="/admin" className="icon-btn" aria-label={t("nav.admin")}><Settings /></NavLink>}
+            <NavLink to="/account" className="icon-btn" aria-label={t("nav.account")}><Avatar name={me?.username ?? ""} url={me?.avatar ?? null} size={30} /></NavLink>
+          </div>
         </header>
         {me?.is_admin && inAdmin && <AdminSubnav />}
         <main className="main">
@@ -151,7 +165,7 @@ export function Layout() {
           <NavLink to="/" end><Home />{t("nav.home")}</NavLink>
           <NavLink to="/search"><Search />{t("nav.search")}</NavLink>
           <NavLink to="/libraries"><LibraryIcon />{t("nav.libraries")}</NavLink>
-          {me?.is_admin ? <NavLink to="/admin"><LayoutDashboard />{t("nav.admin")}</NavLink> : <NavLink to="/account"><User />{t("nav.account")}</NavLink>}
+          <NavLink to="/my-list"><Bookmark />{t("nav.myList")}</NavLink>
         </nav>
       </div>
     </div>

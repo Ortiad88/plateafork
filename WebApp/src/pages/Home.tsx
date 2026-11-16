@@ -1,53 +1,46 @@
-import { Fragment, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Fragment, type FormEvent, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { Search } from "lucide-react";
 import { api } from "../api/client";
 import type { Home as HomeData } from "../api/types";
 import { PosterCard, PosterSkeleton } from "../components/PosterCard";
 import { Hero, pickFeatured } from "../components/Hero";
-import { Empty } from "../components/ui";
+import { Alert, Empty } from "../components/ui";
 import { useSession } from "../session";
 import { useT } from "../i18n";
 
 export default function Home() {
   const t = useT();
+  const navigate = useNavigate();
   const { me } = useSession();
-  const { data, isLoading } = useQuery({ queryKey: ["home"], queryFn: () => api<HomeData>("/api/v1/home") });
-  if (isLoading || !data) {
-    return (
-      <div aria-busy="true">
-        <div className="hero hero--skeleton skeleton" />
-        <section className="section"><div className="skeleton skeleton--line" style={{ width: 220, height: 22 }} /><div className="poster-row" style={{ marginTop: 16 }}><PosterSkeleton count={8} /></div></section>
-      </div>
-    );
+  const query = useQuery({ queryKey: ["home"], queryFn: () => api<HomeData>("/api/v1/home") });
+  const { data } = query;
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = String(new FormData(event.currentTarget).get("q") ?? "").trim();
+    navigate(text ? `/search?${new URLSearchParams({ q: text })}` : "/search");
   }
-  const nothing = data.resume.length === 0 && data.next_up.length === 0 && data.recent.every((r) => r.items.length === 0);
-  if (nothing) {
-    return (
-      <Empty action={me?.is_admin ? <Link className="pl-btn pl-btn--primary" to="/admin/libraries">{t("home.addLibrary")}</Link> : undefined}>
-        {me?.is_admin ? t("home.emptyAdmin") : t("home.empty")}
-      </Empty>
-    );
-  }
-  // Sezioni nell'ordine scelto dall'utente; quelle tolte non compaiono.
   const order = me?.preferences?.home_sections ?? ["resume", "next_up", "recent"];
-  // In scena: ciò che si stava guardando, o un titolo appena arrivato. Non si ripete nella riga sotto.
-  const featured = pickFeatured(order.includes("resume") ? data.resume : [], data.recent.flatMap((r) => r.items));
-  const resumeRow = data.resume.filter((i) => !(featured?.resume && i.id === featured.item.id));
+  const resume = order.includes("resume") ? data?.resume ?? [] : [];
+  const nextUp = data?.next_up ?? [];
+  const recent = data?.recent.filter((r) => r.items.length > 0) ?? [];
+  const featured = pickFeatured(resume, recent.flatMap((r) => r.items));
+  const resumeRow = resume.filter((i) => !(featured?.resume && i.id === featured.item.id));
   const sections: Record<string, ReactNode> = {
     resume: resumeRow.length > 0 && (
       <section className="section" key="resume">
         <div className="section__head"><h2 className="t-h2">{t("home.resume")}</h2></div>
-        <div className="poster-row poster-row--wide">{resumeRow.map((i) => <PosterCard key={i.id} item={i} wide />)}</div>
+        <div className="poster-row poster-row--wide">{resumeRow.map((i) => <PosterCard key={i.id} item={i} wide resume />)}</div>
       </section>
     ),
-    next_up: data.next_up.length > 0 && (
+    next_up: nextUp.length > 0 && (
       <section className="section" key="next_up">
         <div className="section__head"><h2 className="t-h2">{t("home.nextUp")}</h2></div>
-        <div className="poster-row poster-row--wide">{data.next_up.map((i) => <PosterCard key={i.id} item={i} wide />)}</div>
+        <div className="poster-row poster-row--wide">{nextUp.map((i) => <PosterCard key={i.id} item={i} wide />)}</div>
       </section>
     ),
-    recent: data.recent.filter((r) => r.items.length > 0).map((r) => (
+    recent: recent.map((r) => (
       <section className="section" key={r.library_id}>
         <div className="section__head">
           <h2 className="t-h2">{t("home.recentIn", { name: r.library_name })}</h2>
@@ -59,10 +52,34 @@ export default function Home() {
       </section>
     )),
   };
+  const empty = data && data.resume.length === 0 && nextUp.length === 0 && recent.length === 0;
   return (
-    <div>
-      {featured && <Hero item={featured.item} resume={featured.resume} />}
-      {order.map((s) => <Fragment key={s}>{sections[s]}</Fragment>)}
+    <div className="home">
+      <header className="home__head">
+        <h1 className="t-h1">{t("nav.home")}</h1>
+        <form className="home-search" role="search" onSubmit={search}>
+          <button type="submit" aria-label={t("nav.search")}><Search /></button>
+          <input type="search" name="q" aria-label={t("home.search")} placeholder={t("home.search")} />
+        </form>
+      </header>
+      {query.isPending && (
+        <div aria-busy="true" aria-label={t("common.loading")}>
+          <div className="hero skeleton" />
+          <div className="poster-row poster-row--wide"><PosterSkeleton count={4} wide /></div>
+        </div>
+      )}
+      {query.isError && !data && (
+        <Alert tone="danger">
+          <div className="row">{t("home.loadError")}<button className="pl-btn pl-btn--secondary" onClick={() => query.refetch()}>{t("common.retry")}</button></div>
+        </Alert>
+      )}
+      {empty && (
+        <Empty action={me?.is_admin ? <Link className="pl-btn pl-btn--primary" to="/admin/libraries">{t("home.addLibrary")}</Link> : undefined}>
+          {me?.is_admin ? t("home.emptyAdmin") : t("home.empty")}
+        </Empty>
+      )}
+      {featured && <Hero key={featured.item.id} item={featured.item} resume={featured.resume} />}
+      {data && order.map((s) => <Fragment key={s}>{sections[s]}</Fragment>)}
     </div>
   );
 }

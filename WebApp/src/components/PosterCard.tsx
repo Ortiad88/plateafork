@@ -1,11 +1,11 @@
 import { Link } from "react-router-dom";
-import { Check } from "lucide-react";
+import { Check, Play } from "lucide-react";
 import { imageUrl } from "../api/client";
 import type { Item } from "../api/types";
 import { useI18n } from "../i18n";
 
 /** Locandina 2:3 (o miniatura 16:9 per gli episodi). Il fondo è il colore segnaposto finché l'immagine non arriva. */
-export function PosterCard({ item, wide = false, to, metaOverride }: { item: Item; wide?: boolean; to?: string; metaOverride?: string }) {
+export function PosterCard({ item, wide = false, resume = false, to, metaOverride }: { item: Item; wide?: boolean; resume?: boolean; to?: string; metaOverride?: string }) {
   const { t, duration } = useI18n();
   const src = wide ? item.images.still ?? item.images.backdrop ?? item.images.poster : item.images.poster;
   const progress = item.runtime_ms && item.user_data.position_ms > 0 && !item.user_data.played ? Math.min(1, item.user_data.position_ms / item.runtime_ms) : 0;
@@ -23,10 +23,12 @@ export function PosterCard({ item, wide = false, to, metaOverride }: { item: Ite
   } else {
     meta = [item.year, item.runtime_ms ? duration(item.runtime_ms) : null].filter(Boolean).join(" · ");
   }
+  const canResume = resume && item.available && (item.kind === "movie" || item.kind === "episode");
   return (
-    <Link to={to ?? `/item/${item.id}`} className="pl-poster">
+    <Link to={to ?? (canResume ? `/play/${item.id}` : `/item/${item.id}`)} className="pl-poster">
       <div className={`pl-poster__art${wide ? " wide" : ""}`} style={{ background: item.images.poster_color ?? undefined }}>
         {src && <img src={imageUrl(src, wide ? 400 : 300)} alt="" loading="lazy" decoding="async" onLoad={(e) => (e.currentTarget.style.opacity = "1")} style={{ opacity: 0 }} />}
+        {canResume && <span className="pl-poster__resume" aria-hidden="true"><Play fill="currentColor" /></span>}
         {progress > 0 && (
           <div className="pl-poster__progress"><span style={{ width: `${progress * 100}%` }} /></div>
         )}

@@ -24,6 +24,7 @@ import About from "./pages/About";
 
 // Player e dashboard admin in pacchetti separati: la dashboard si carica solo per gli amministratori.
 const Playlists = lazy(() => import("./pages/Playlists"));
+const MyList = lazy(() => import("./pages/MyList"));
 const PlaylistPage = lazy(() => import("./pages/Playlists").then((m) => ({ default: m.PlaylistPage })));
 const Person = lazy(() => import("./pages/Person"));
 const Browse = lazy(() => import("./pages/Browse"));
@@ -68,6 +69,7 @@ function Routed() {
           <Route path="libraries" element={<Libraries />} />
           <Route path="library/:id" element={<Library />} />
           <Route path="search" element={<Search />} />
+          <Route path="my-list" element={<MyList />} />
           <Route path="playlists" element={<Playlists />} />
           <Route path="person/:id" element={<Person />} />
           <Route path="browse" element={<Browse />} />
