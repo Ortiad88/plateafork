@@ -1740,9 +1740,14 @@ async fn playback_info(
     let id = item_id(&state, &item)?;
     let row = crate::api::items::load_item(&state, &user, id).await?;
     let mut sources = media_sources(&state, id).await?;
+    let login_hash: String = sqlx::query_scalar("SELECT token_hash FROM tokens WHERE id = ?")
+        .bind(user.token_id)
+        .fetch_optional(&state.db.read)
+        .await?
+        .ok_or(ApiError::Unauthorized)?;
     for source in &mut sources {
         let fid = state.ids.decode(source["Id"].as_str().unwrap_or_default()).ok_or(ApiError::Unauthorized)?;
-        let tag = super::jellyfin_stream::issue_tag(user.token_id, id, fid);
+        let tag = super::jellyfin_stream::issue_tag(&login_hash, user.token_id, id, fid);
         if let Some(url) = source["DirectStreamUrl"].as_str() {
             source["DirectStreamUrl"] = json!(format!("{url}&tag={tag}"));
         }
