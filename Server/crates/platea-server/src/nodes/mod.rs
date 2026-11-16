@@ -7,6 +7,7 @@ pub mod hls;
 pub mod proto;
 pub mod push;
 pub mod route;
+pub mod speed;
 
 use crate::state::Shared;
 use crate::util::now_ms;
@@ -85,6 +86,8 @@ pub struct Live {
     pub failures: VecDeque<i64>,
     /// Ultima prova del nodo verso il server (l'indirizzo da cui legge i file).
     pub reach: Option<Reach>,
+    /// Ultima prova di velocità (solo in memoria).
+    pub speed: Option<speed::SpeedResult>,
 }
 
 /// Esito della prova "il nodo raggiunge il server".
@@ -111,6 +114,7 @@ impl Default for Live {
             breaker_until: 0,
             failures: VecDeque::new(),
             reach: None,
+            speed: None,
         }
     }
 }
@@ -555,6 +559,10 @@ pub async fn probe_server(state: &Shared, r: &NodeRow, force: bool) {
     let was = prev.as_ref().filter(|p| p.url == url).and_then(|p| p.ok);
     if was != ok {
         match ok {
+            // Con "il server manda" (scelto o automatico) non è un problema: i file arrivano lo stesso.
+            Some(false) if r.config.source_transport != proto::SourceTransport::Pull => {
+                tracing::info!(node = %r.name, url = %url, error = %error.unwrap_or_default(), "il nodo non raggiunge il server: i file glieli manda il server")
+            }
             Some(false) => {
                 tracing::warn!(node = %r.name, url = %url, error = %error.unwrap_or_default(), "il nodo non raggiunge il server")
             }
