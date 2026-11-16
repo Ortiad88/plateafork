@@ -195,6 +195,8 @@ img { display: block; }
 .form { display: flex; flex-direction: column; gap: var(--space-4); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-4); }
 .pl-field__control select, .select { all: unset; flex: 1; min-width: 0; font: 400 14px/20px var(--font-sans); color: var(--ink); cursor: pointer; }
+/* Il menu nativo usa i colori delle voci anche quando il sistema applica un altro tema. */
+select option, select optgroup { background-color: var(--surface-1); color: var(--ink); }
 .pl-field__control textarea { all: unset; flex: 1; min-width: 0; font: 400 14px/20px var(--font-sans); color: var(--ink); white-space: pre-wrap; }
 .pl-field__control.is-area { height: auto; padding: var(--space-2) var(--space-3); align-items: flex-start; min-height: 80px; }
 .pl-switch { user-select: none; }
