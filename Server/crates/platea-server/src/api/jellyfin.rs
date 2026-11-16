@@ -5,6 +5,7 @@
 //! con Range e rapporti di riproduzione. Scritto in modo indipendente, senza codice di Jellyfin.
 //! L'API nativa (`/api/v1`) resta il contratto principale.
 
+use super::jellyfin_stream::StreamUser;
 use crate::api::auth::{do_login, LoginReq};
 use crate::auth::AuthUser;
 use crate::error::{ApiError, ApiResult};
@@ -209,7 +210,7 @@ fn parse_ref(state: &Shared, s: &str) -> Option<Ref> {
     }
 }
 
-fn item_id(state: &Shared, s: &str) -> ApiResult<i64> {
+pub(super) fn item_id(state: &Shared, s: &str) -> ApiResult<i64> {
     match parse_ref(state, s) {
         Some(Ref::Item(i)) => Ok(i),
         _ => Err(ApiError::not_found("Elemento")),
@@ -398,12 +399,22 @@ struct AuthBody {
 }
 
 async fn user_dto(state: &Shared, user_id: i64) -> ApiResult<Value> {
-    let (name, is_admin, last, expires, allow_download, prefs_raw, failed_logins, max_streams, max_bitrate):
-        (String, i64, Option<i64>, Option<i64>, i64, String, i64, Option<i64>, Option<i64>) =
-        sqlx::query_as("SELECT username, is_admin, last_login_at, expires_at, allow_download, preferences, failed_logins, max_streams, max_bitrate FROM users WHERE id = ?")
-            .bind(user_id)
-            .fetch_one(&state.db.read)
-            .await?;
+    let (name, is_admin, last, expires, allow_download, prefs_raw, failed_logins, max_streams, max_bitrate): (
+        String,
+        i64,
+        Option<i64>,
+        Option<i64>,
+        i64,
+        String,
+        i64,
+        Option<i64>,
+        Option<i64>,
+    ) = sqlx::query_as(
+        "SELECT username, is_admin, last_login_at, expires_at, allow_download, preferences, failed_logins, max_streams, max_bitrate FROM users WHERE id = ?",
+    )
+    .bind(user_id)
+    .fetch_one(&state.db.read)
+    .await?;
     let prefs = crate::prefs::UserPrefs::parse(&prefs_raw);
     let sub_mode = match prefs.subtitle_mode {
         crate::prefs::SubtitleMode::Default => "Default",
@@ -1728,7 +1739,15 @@ async fn playback_info(
     user.require_playback()?;
     let id = item_id(&state, &item)?;
     let row = crate::api::items::load_item(&state, &user, id).await?;
-    let sources = media_sources(&state, id).await?;
+    let mut sources = media_sources(&state, id).await?;
+    for source in &mut sources {
+        let fid = state.ids.decode(source["Id"].as_str().unwrap_or_default()).ok_or(ApiError::Unauthorized)?;
+        let tag = super::jellyfin_stream::issue_tag(user.token_id, id, fid);
+        if let Some(url) = source["DirectStreamUrl"].as_str() {
+            source["DirectStreamUrl"] = json!(format!("{url}&tag={tag}"));
+        }
+        source["ETag"] = json!(tag);
+    }
     let b: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
     let mut q: HashMap<String, String> = HashMap::new();
     if let Some(qs) = uri.query() {
@@ -1814,7 +1833,8 @@ async fn choose_file(state: &Shared, item: i64, source: Option<&str>) -> ApiResu
         .ok_or_else(|| ApiError::not_found("File"))
 }
 
-async fn do_stream(state: &Shared, user: &AuthUser, item: &str, uri: &Uri, method: &Method, headers: &HeaderMap) -> ApiResult<Response> {
+async fn do_stream(state: &Shared, auth: &StreamUser, item: &str, uri: &Uri, method: &Method, headers: &HeaderMap) -> ApiResult<Response> {
+    let user = &auth.user;
     user.require_playback()?;
     let id = item_id(state, item)?;
     crate::api::items::load_item(state, user, id).await?;
@@ -1825,6 +1845,9 @@ async fn do_stream(state: &Shared, user: &AuthUser, item: &str, uri: &Uri, metho
         })
     });
     let fid = choose_file(state, id, source.as_deref()).await?;
+    if auth.file_id.is_some_and(|allowed| allowed != fid) {
+        return Err(ApiError::Unauthorized);
+    }
     crate::probe::ensure_probed(state, fid).await.ok();
     let info = crate::api::playback::load_file(state, fid).await?;
     // Byte inviati alla sessione di questo dispositivo, se Infuse l'ha già aperta con un rapporto.
@@ -1847,13 +1870,13 @@ async fn download(State(state): State<Shared>, user: AuthUser, Path(item): Path<
     crate::api::download::serve_for_user(&state, &user, id, &method, &headers).await
 }
 
-async fn stream(State(state): State<Shared>, user: AuthUser, Path(item): Path<String>, uri: Uri, method: Method, headers: HeaderMap) -> ApiResult<Response> {
+async fn stream(State(state): State<Shared>, user: StreamUser, Path(item): Path<String>, uri: Uri, method: Method, headers: HeaderMap) -> ApiResult<Response> {
     do_stream(&state, &user, &item, &uri, &method, &headers).await
 }
 
 async fn stream_named(
     State(state): State<Shared>,
-    user: AuthUser,
+    user: StreamUser,
     Path((item, name)): Path<(String, String)>,
     uri: Uri,
     method: Method,

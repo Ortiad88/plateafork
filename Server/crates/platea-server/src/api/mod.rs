@@ -10,6 +10,7 @@ pub mod events;
 pub mod items;
 pub mod jellyfin;
 pub mod jellyfin_profile;
+mod jellyfin_stream;
 pub mod libraries;
 pub mod nodes;
 pub mod openapi_map;

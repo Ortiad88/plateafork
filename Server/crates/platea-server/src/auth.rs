@@ -313,6 +313,10 @@ pub fn query_param(parts: &Parts, name: &str) -> Option<String> {
     None
 }
 
+pub fn request_token(parts: &Parts) -> Option<String> {
+    extract_token(parts).or_else(|| query_param(parts, "api_key")).or_else(|| query_param(parts, "apikey")).or_else(|| query_param(parts, "token"))
+}
+
 pub fn peer_ip(state: &Shared, parts: &Parts) -> Option<IpAddr> {
     let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
     crate::net::client_ip(peer, &parts.headers, &state.settings.get().network.trusted_proxies)
@@ -397,11 +401,14 @@ pub async fn resolve_token(state: &Shared, token: &str, ip: Option<IpAddr>) -> A
     if token.len() < 16 || token.len() > 200 {
         return Err(ApiError::Unauthorized);
     }
-    let hash = sha256_hex(token);
+    resolve_token_hash(state, &sha256_hex(token), ip).await
+}
+
+pub(crate) async fn resolve_token_hash(state: &Shared, hash: &str, ip: Option<IpAddr>) -> ApiResult<AuthUser> {
     let now = now_ms();
     {
         let mut map = state.token_cache.map.lock().unwrap();
-        if let Some(c) = map.get_mut(&hash) {
+        if let Some(c) = map.get_mut(hash) {
             if c.at.elapsed() < TOKEN_CACHE_TTL {
                 let mut user = c.user.clone();
                 user.ip = ip;
@@ -413,12 +420,10 @@ pub async fn resolve_token(state: &Shared, token: &str, ip: Option<IpAddr>) -> A
             }
         }
     }
-    let row: Option<(i64, i64, String, String, String)> = sqlx::query_as("SELECT id, user_id, device_id, device_name, client FROM tokens WHERE token_hash = ?")
-        .bind(&hash)
-        .fetch_optional(&state.db.read)
-        .await?;
+    let row: Option<(i64, i64, String, String, String)> =
+        sqlx::query_as("SELECT id, user_id, device_id, device_name, client FROM tokens WHERE token_hash = ?").bind(hash).fetch_optional(&state.db.read).await?;
     let Some((token_id, user_id, device_id, device_name, client)) = row else {
-        tracing::info!(len = token.len(), "token sconosciuto");
+        tracing::info!("token sconosciuto");
         return Err(ApiError::Unauthorized);
     };
     let Some((username, is_admin, perms)) = load_permissions(state, user_id).await? else {
@@ -433,7 +438,7 @@ pub async fn resolve_token(state: &Shared, token: &str, ip: Option<IpAddr>) -> A
     }
     let user = AuthUser { user_id, token_id, username, is_admin, perms, device_id, device_name, client, ip };
     touch_token(state, token_id, ip);
-    state.token_cache.map.lock().unwrap().insert(hash, CachedAuth { user: user.clone(), at: Instant::now(), last_touch_ms: now });
+    state.token_cache.map.lock().unwrap().insert(hash.to_string(), CachedAuth { user: user.clone(), at: Instant::now(), last_touch_ms: now });
     Ok(user)
 }
 
@@ -453,8 +458,7 @@ impl FromRequestParts<Shared> for AuthUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> Result<Self, Self::Rejection> {
-        let token =
-            extract_token(parts).or_else(|| query_param(parts, "api_key")).or_else(|| query_param(parts, "apikey")).or_else(|| query_param(parts, "token"));
+        let token = request_token(parts);
         let Some(token) = token else {
             // Diagnosi delle app: quali intestazioni arrivano (i valori dei token sono mascherati).
             if !parts.uri.path().starts_with("/api/v1/") {
