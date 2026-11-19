@@ -76,11 +76,17 @@ export default function Jobs() {
 /** Avviso di coda in pausa: fino a quando, e "Riprendi". La scadenza la gestisce il server. */
 function PausedBanner({ until, onResume }: { until: number; onResume: () => void }) {
   const { t, tag, relative } = useI18n();
-  const forever = until > Date.now() + 365 * 86_400_000;
-  const at = new Intl.DateTimeFormat(tag, { hour: "2-digit", minute: "2-digit" }).format(new Date(until));
+  // Il server usa i64::MAX per la pausa indefinita, fuori dall'intervallo delle date JavaScript.
+  const deadline = new Date(until);
+  const message = Number.isFinite(deadline.getTime())
+    ? t("admin.jobs.pausedUntil", {
+        time: new Intl.DateTimeFormat(tag, { hour: "2-digit", minute: "2-digit" }).format(deadline),
+        rel: relative(until),
+      })
+    : t("admin.jobs.pausedForever");
   return (
     <Alert tone="warning">
-      {forever ? t("admin.jobs.pausedForever") : t("admin.jobs.pausedUntil", { time: at, rel: relative(until) })}{" "}
+      {message}{" "}
       <button className="pl-btn pl-btn--ghost" onClick={onResume}>{t("admin.jobs.resume")}</button>
     </Alert>
   );
