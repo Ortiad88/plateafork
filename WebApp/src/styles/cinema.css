@@ -54,6 +54,10 @@
 [data-theme="dark"] .catalogue__views .icon-btn[aria-pressed="true"] { background: var(--platea-selected); color: white; }
 .catalogue__letters { margin-bottom: 16px; }
 .catalogue__grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 24px 12px; }
+@media (min-width: 1281px) {
+  .catalogue__grid:not(.poster-grid--square) { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .home .poster-row:not(.poster-row--wide, .poster-row--square) { grid-auto-columns: calc((100% - 7 * var(--row-gap)) / 8); }
+}
 .catalogue__grid .pl-poster__art { border-radius: 12px; }
 .catalogue__list { display: grid; gap: 8px; }
 .catalogue__list .pl-poster {
