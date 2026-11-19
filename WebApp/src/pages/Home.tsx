@@ -9,6 +9,8 @@ import { Hero, pickFeatured } from "../components/Hero";
 import { Alert, Empty } from "../components/ui";
 import { useSession } from "../session";
 import { useT } from "../i18n";
+import { OnAir } from "./OnAir";
+import { useLiveStatus } from "./LiveTV";
 
 export default function Home() {
   const t = useT();
@@ -21,17 +23,25 @@ export default function Home() {
     const text = String(new FormData(event.currentTarget).get("q") ?? "").trim();
     navigate(text ? `/search?${new URLSearchParams({ q: text })}` : "/search");
   }
-  const order = me?.preferences?.home_sections ?? ["resume", "next_up", "recent"];
+  const order = me?.preferences?.home_sections ?? ["resume", "listening", "on_air", "next_up", "recent"];
   const resume = order.includes("resume") ? data?.resume ?? [] : [];
   const nextUp = data?.next_up ?? [];
   const recent = data?.recent.filter((r) => r.items.length > 0) ?? [];
   const featured = pickFeatured(resume, recent.flatMap((r) => r.items));
   const resumeRow = resume.filter((i) => !(featured?.resume && i.id === featured.item.id));
+  const { data: tv } = useLiveStatus();
   const sections: Record<string, ReactNode> = {
+    listening: (data?.listening?.length ?? 0) > 0 && (
+      <section className="section" key="listening">
+        <div className="section__head"><h2 className="t-h2">{t("home.listening")}</h2></div>
+        <div className="poster-row poster-row--square">{data?.listening!.map((i) => <PosterCard key={i.id} item={i} />)}</div>
+      </section>
+    ),
+    on_air: <OnAir key="on_air" />,
     resume: resumeRow.length > 0 && (
       <section className="section" key="resume">
         <div className="section__head"><h2 className="t-h2">{t("home.resume")}</h2></div>
-        <div className="poster-row poster-row--wide">{resumeRow.map((i) => <PosterCard key={i.id} item={i} wide resume />)}</div>
+        <div className="poster-row poster-row--wide">{resumeRow.map((i) => <PosterCard key={i.id} item={i} wide />)}</div>
       </section>
     ),
     next_up: nextUp.length > 0 && (
@@ -46,13 +56,13 @@ export default function Home() {
           <h2 className="t-h2">{t("home.recentIn", { name: r.library_name })}</h2>
           <Link to={`/library/${r.library_id}`} className="t-label">{t("common.all")}</Link>
         </div>
-        <div className={`poster-row${r.kind === "shows" ? " poster-row--wide" : ""}`}>
+        <div className={`poster-row${r.kind === "shows" ? " poster-row--wide" : r.kind === "audiobooks" ? " poster-row--square" : ""}`}>
           {r.items.map((i) => <PosterCard key={i.id} item={i} wide={r.kind === "shows"} />)}
         </div>
       </section>
     )),
   };
-  const empty = data && data.resume.length === 0 && nextUp.length === 0 && recent.length === 0;
+  const empty = data && data.resume.length === 0 && !data.listening?.length && nextUp.length === 0 && recent.length === 0 && !tv?.enabled;
   return (
     <div className="home">
       <header className="home__head">

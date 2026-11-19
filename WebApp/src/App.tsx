@@ -5,6 +5,7 @@ import { I18nProvider } from "./i18n";
 import { SessionProvider, useSession } from "./session";
 import { Layout } from "./components/Layout";
 import { ToastHost } from "./components/ui";
+import { AudioProvider } from "./audio/AudioPlayer";
 import Login from "./pages/Login";
 import Setup from "./pages/Setup";
 import Connect from "./pages/Connect";
@@ -24,11 +25,13 @@ import About from "./pages/About";
 
 // Player e dashboard admin in pacchetti separati: la dashboard si carica solo per gli amministratori.
 const Playlists = lazy(() => import("./pages/Playlists"));
-const MyList = lazy(() => import("./pages/MyList"));
 const PlaylistPage = lazy(() => import("./pages/Playlists").then((m) => ({ default: m.PlaylistPage })));
 const Person = lazy(() => import("./pages/Person"));
 const Browse = lazy(() => import("./pages/Browse"));
 const Player = lazy(() => import("./pages/Player"));
+const LiveTV = lazy(() => import("./pages/LiveTV"));
+const LivePlayer = lazy(() => import("./pages/LivePlayer"));
+const AdminLiveTV = lazy(() => import("./pages/admin/LiveTV"));
 const AdminOverview = lazy(() => import("./pages/admin/Overview"));
 const AdminLibraries = lazy(() => import("./pages/admin/Libraries"));
 const AdminUsers = lazy(() => import("./pages/admin/Users"));
@@ -64,15 +67,16 @@ function Routed() {
         <Route path="/setup" element={info?.setup_required || me?.is_admin ? <Setup /> : <Navigate to="/" replace />} />
         <Route path="/login" element={info?.setup_required ? <Navigate to="/setup" replace /> : me ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/play/:id" element={<Guard><Player /></Guard>} />
+        <Route path="/tv/watch/:id" element={<Guard><LivePlayer /></Guard>} />
         <Route element={<Guard><Layout /></Guard>}>
           <Route index element={<Home />} />
           <Route path="libraries" element={<Libraries />} />
           <Route path="library/:id" element={<Library />} />
           <Route path="search" element={<Search />} />
-          <Route path="my-list" element={<MyList />} />
           <Route path="playlists" element={<Playlists />} />
           <Route path="person/:id" element={<Person />} />
           <Route path="browse" element={<Browse />} />
+          <Route path="tv" element={<LiveTV />} />
           <Route path="playlist/:id" element={<PlaylistPage />} />
           <Route path="item/:id" element={<ItemPage />} />
           <Route path="account" element={<Account />} />
@@ -85,6 +89,7 @@ function Routed() {
           <Route path="admin/review" element={<Guard admin><AdminReview /></Guard>} />
           <Route path="admin/transcode" element={<Guard admin><AdminTranscode /></Guard>} />
           <Route path="admin/nodes" element={<Guard admin><AdminNodes /></Guard>} />
+          <Route path="admin/livetv" element={<Guard admin><AdminLiveTV /></Guard>} />
           <Route path="admin/settings/:group?" element={<Guard admin><AdminSettings /></Guard>} />
           <Route path="admin/activity" element={<Guard admin><AdminActivity /></Guard>} />
           <Route path="admin/system" element={<Guard admin><AdminSystem /></Guard>} />
@@ -102,8 +107,10 @@ export default function App() {
       <I18nProvider>
         <BrowserRouter>
           <SessionProvider>
-            <Routed />
-            <ToastHost />
+            <AudioProvider>
+              <Routed />
+              <ToastHost />
+            </AudioProvider>
           </SessionProvider>
         </BrowserRouter>
       </I18nProvider>

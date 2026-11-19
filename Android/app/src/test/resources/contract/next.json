@@ -1,0 +1,42 @@
+{
+ "item": {
+  "id": "39c4f6a7181b3012",
+  "library_id": "8ab0a2ebe139ca1a",
+  "kind": "episode",
+  "title": "Episodio 2",
+  "original_title": null,
+  "year": null,
+  "index_number": 2,
+  "index_end": null,
+  "parent_index_number": 1,
+  "parent_id": "9df7bee5d28c5347",
+  "series_id": "012ed239385b7ab4",
+  "series_title": "Serie di Prova",
+  "overview": null,
+  "runtime_ms": 20021,
+  "community_rating": null,
+  "official_rating": null,
+  "premiere_date": null,
+  "end_date": null,
+  "status": null,
+  "available": true,
+  "match_state": "pending",
+  "added_at": 1795070396707,
+  "images": {
+   "poster": null,
+   "poster_color": null,
+   "backdrop": null,
+   "still": null
+  },
+  "user_data": {
+   "position_ms": 0,
+   "played": false,
+   "play_count": 0,
+   "favorite": false,
+   "last_played_at": null
+  },
+  "child_count": null,
+  "unplayed_count": null,
+  "authors": null
+ }
+}

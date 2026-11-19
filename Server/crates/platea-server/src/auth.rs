@@ -53,6 +53,12 @@ pub struct Permissions {
     pub blocked_genre_ids: Vec<i64>,
     /// Generi consentiti (identificativi); vuoto = tutti. Si vedono solo i titoli con almeno uno di questi generi.
     pub allowed_genre_ids: Vec<i64>,
+    /// Live TV: vedere i canali.
+    pub allow_livetv: bool,
+    /// Gruppi di canali consentiti (nomi); vuoto = tutti.
+    pub livetv_groups: Vec<String>,
+    /// Programmare registrazioni (con Dispatcharr).
+    pub allow_recording: bool,
 }
 
 /// Una fascia oraria di accesso: giorni (0 = domenica) e intervallo in minuti dalla mezzanotte, ora locale.
@@ -82,6 +88,30 @@ pub fn schedule_allows(slots: &[ScheduleSlot], day: u8, minute: u32) -> bool {
 impl Permissions {
     pub fn expired(&self) -> bool {
         self.expires_at.is_some_and(|e| now_ms() >= e)
+    }
+
+    /// Nessun limite: i permessi di chi agisce come amministratore senza essere un utente (chiave API `admin`).
+    pub fn admin() -> Self {
+        Permissions {
+            all_libraries: true,
+            library_ids: Vec::new(),
+            allow_remux: true,
+            allow_transcode: true,
+            max_bitrate: None,
+            max_streams: None,
+            allow_remote: true,
+            manage_devices: true,
+            expires_at: None,
+            max_rating_age: None,
+            allow_download: true,
+            block_unrated: false,
+            schedule: Vec::new(),
+            blocked_genre_ids: Vec::new(),
+            allowed_genre_ids: Vec::new(),
+            allow_livetv: true,
+            livetv_groups: Vec::new(),
+            allow_recording: true,
+        }
     }
 }
 
@@ -313,10 +343,6 @@ pub fn query_param(parts: &Parts, name: &str) -> Option<String> {
     None
 }
 
-pub fn request_token(parts: &Parts) -> Option<String> {
-    extract_token(parts).or_else(|| query_param(parts, "api_key")).or_else(|| query_param(parts, "apikey")).or_else(|| query_param(parts, "token"))
-}
-
 pub fn peer_ip(state: &Shared, parts: &Parts) -> Option<IpAddr> {
     let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0);
     crate::net::client_ip(peer, &parts.headers, &state.settings.get().network.trusted_proxies)
@@ -350,8 +376,19 @@ pub async fn load_permissions(state: &Shared, user_id: i64) -> anyhow::Result<Op
     if disabled != 0 {
         return Ok(None);
     }
-    let (allow_download, block_unrated, schedule, blocked, allowed): (i64, i64, Option<String>, Option<String>, Option<String>) =
-        sqlx::query_as("SELECT allow_download, block_unrated, access_schedule, blocked_genres, allowed_genres FROM users WHERE id = ?")
+    #[allow(clippy::type_complexity)]
+    let (allow_download, block_unrated, schedule, blocked, allowed, allow_livetv, livetv_groups, allow_recording): (
+        i64,
+        i64,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        i64,
+        Option<String>,
+        i64,
+    ) = sqlx::query_as(
+        "SELECT allow_download, block_unrated, access_schedule, blocked_genres, allowed_genres, allow_livetv, livetv_groups, allow_recording FROM users WHERE id = ?",
+    )
             .bind(user_id)
             .fetch_one(&state.db.read)
             .await?;
@@ -392,6 +429,9 @@ pub async fn load_permissions(state: &Shared, user_id: i64) -> anyhow::Result<Op
             schedule: schedule.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default(),
             blocked_genre_ids,
             allowed_genre_ids,
+            allow_livetv: allow_livetv != 0 || is_admin != 0,
+            livetv_groups: if is_admin != 0 { vec![] } else { livetv_groups.as_deref().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default() },
+            allow_recording: allow_recording != 0 || is_admin != 0,
         },
     )))
 }
@@ -401,14 +441,11 @@ pub async fn resolve_token(state: &Shared, token: &str, ip: Option<IpAddr>) -> A
     if token.len() < 16 || token.len() > 200 {
         return Err(ApiError::Unauthorized);
     }
-    resolve_token_hash(state, &sha256_hex(token), ip).await
-}
-
-pub(crate) async fn resolve_token_hash(state: &Shared, hash: &str, ip: Option<IpAddr>) -> ApiResult<AuthUser> {
+    let hash = sha256_hex(token);
     let now = now_ms();
     {
         let mut map = state.token_cache.map.lock().unwrap();
-        if let Some(c) = map.get_mut(hash) {
+        if let Some(c) = map.get_mut(&hash) {
             if c.at.elapsed() < TOKEN_CACHE_TTL {
                 let mut user = c.user.clone();
                 user.ip = ip;
@@ -420,10 +457,12 @@ pub(crate) async fn resolve_token_hash(state: &Shared, hash: &str, ip: Option<Ip
             }
         }
     }
-    let row: Option<(i64, i64, String, String, String)> =
-        sqlx::query_as("SELECT id, user_id, device_id, device_name, client FROM tokens WHERE token_hash = ?").bind(hash).fetch_optional(&state.db.read).await?;
+    let row: Option<(i64, i64, String, String, String)> = sqlx::query_as("SELECT id, user_id, device_id, device_name, client FROM tokens WHERE token_hash = ?")
+        .bind(&hash)
+        .fetch_optional(&state.db.read)
+        .await?;
     let Some((token_id, user_id, device_id, device_name, client)) = row else {
-        tracing::info!("token sconosciuto");
+        tracing::info!(len = token.len(), "token sconosciuto");
         return Err(ApiError::Unauthorized);
     };
     let Some((username, is_admin, perms)) = load_permissions(state, user_id).await? else {
@@ -438,7 +477,7 @@ pub(crate) async fn resolve_token_hash(state: &Shared, hash: &str, ip: Option<Ip
     }
     let user = AuthUser { user_id, token_id, username, is_admin, perms, device_id, device_name, client, ip };
     touch_token(state, token_id, ip);
-    state.token_cache.map.lock().unwrap().insert(hash.to_string(), CachedAuth { user: user.clone(), at: Instant::now(), last_touch_ms: now });
+    state.token_cache.map.lock().unwrap().insert(hash, CachedAuth { user: user.clone(), at: Instant::now(), last_touch_ms: now });
     Ok(user)
 }
 
@@ -458,7 +497,12 @@ impl FromRequestParts<Shared> for AuthUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> Result<Self, Self::Rejection> {
-        let token = request_token(parts);
+        // Integrazioni con chiave API di ambito `admin` (pannelli di gestione degli account): agiscono come un amministratore.
+        if let Some(key) = parts.headers.get("x-platea-key").and_then(|v| v.to_str().ok()).map(|v| v.trim().to_string()) {
+            return resolve_admin_key(state, &key, peer_ip(state, parts)).await;
+        }
+        let token =
+            extract_token(parts).or_else(|| query_param(parts, "api_key")).or_else(|| query_param(parts, "apikey")).or_else(|| query_param(parts, "token"));
         let Some(token) = token else {
             // Diagnosi delle app: quali intestazioni arrivano (i valori dei token sono mascherati).
             if !parts.uri.path().starts_with("/api/v1/") {
@@ -490,7 +534,40 @@ impl FromRequestParts<Shared> for AdminUser {
 /// Chiave nell'intestazione `X-Platea-Key` o nel parametro `key`.
 pub struct ScanAccess;
 
-pub const API_SCOPES: &[&str] = &["scan"];
+/// Ambiti delle chiavi API: `scan` avvia solo le scansioni; `admin` vale come un amministratore su tutta l'API
+/// (gestione utenti, sessioni, dispositivi) e serve ai pannelli esterni che creano e gestiscono gli account.
+pub const API_SCOPES: &[&str] = &["scan", "admin"];
+
+/// Utente sintetico di una chiave API con ambito `admin`: amministratore, nessun token né dispositivo.
+/// `user_id` 0 non corrisponde a nessun utente; il nome compare nel registro delle attività.
+async fn resolve_admin_key(state: &Shared, key: &str, ip: Option<IpAddr>) -> ApiResult<AuthUser> {
+    if key.len() < 16 || key.len() > 200 {
+        return Err(ApiError::Unauthorized);
+    }
+    let row: Option<(i64, String, String)> =
+        sqlx::query_as("SELECT id, name, scopes FROM api_keys WHERE key_hash = ?").bind(sha256_hex(key)).fetch_optional(&state.db.read).await?;
+    let Some((id, name, scopes)) = row else {
+        return Err(ApiError::Unauthorized);
+    };
+    if !scopes.split(',').any(|s| s == "admin") {
+        return Err(ApiError::Forbidden("Questa chiave API non ha l'ambito admin".into()));
+    }
+    let db = state.db.clone();
+    tokio::spawn(async move {
+        let _ = sqlx::query("UPDATE api_keys SET last_used_at = ? WHERE id = ?").bind(now_ms()).bind(id).execute(&db.write).await;
+    });
+    Ok(AuthUser {
+        user_id: 0,
+        token_id: 0,
+        username: format!("API {name}"),
+        is_admin: true,
+        perms: Permissions::admin(),
+        device_id: String::new(),
+        device_name: name,
+        client: "api-key".into(),
+        ip,
+    })
+}
 
 impl FromRequestParts<Shared> for ScanAccess {
     type Rejection = ApiError;
@@ -501,7 +578,7 @@ impl FromRequestParts<Shared> for ScanAccess {
             let row: Option<(i64, String)> =
                 sqlx::query_as("SELECT id, scopes FROM api_keys WHERE key_hash = ?").bind(sha256_hex(k.trim())).fetch_optional(&state.db.read).await?;
             return match row {
-                Some((id, scopes)) if scopes.split(',').any(|s| s == "scan") => {
+                Some((id, scopes)) if scopes.split(',').any(|s| s == "scan" || s == "admin") => {
                     let db = state.db.clone();
                     tokio::spawn(async move {
                         let _ = sqlx::query("UPDATE api_keys SET last_used_at = ? WHERE id = ?").bind(now_ms()).bind(id).execute(&db.write).await;

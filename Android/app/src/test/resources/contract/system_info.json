@@ -1,0 +1,14 @@
+{
+ "name": "Platea",
+ "id": "0d432e78506ba3f82528ea6888ecd994",
+ "version": "0.1.13",
+ "product": "Platea",
+ "white_label": false,
+ "logo": null,
+ "source_url": null,
+ "api": "v1",
+ "setup_required": false,
+ "quick_connect": true,
+ "login_message": null,
+ "custom_css": null
+}

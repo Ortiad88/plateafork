@@ -4,6 +4,12 @@ Questo file è la memoria del progetto tra una sessione e l'altra. Va aggiornato
 Se la sessione si interrompe, alla ripresa ("continua") si riparte da qui: leggere **Dove sono arrivato** e **Prossimi passi**.
 Le note sull'installazione dell'utente (mount, porte, librerie) stanno in `PROGRESS.local.md`, non versionato: leggerlo insieme a questo.
 
+## Fork — integrazione 0.1.14 del 19 novembre 2026
+
+- Integrato upstream fino al commit 2d6e562. Server, autenticazione, streaming, app Android e script allineati al progetto originale.
+- Conservato il tema blu-viola e il layout del fork. Audiolibri e Live TV usano le funzioni upstream.
+- Conservata la regola Git per i fine riga LF delle migrazioni SQLite.
+
 ## Indicazioni di lavoro (dall'utente)
 
 - Leggere `docs/piano-di-progetto.md` e `docs/brand-identity.md` e sviluppare tutto, senza fermarsi.
@@ -445,7 +451,7 @@ Aggiornati il 15/11/2026. Stato dell'installazione dell'utente: in `PROGRESS.loc
    `BootConfig::check_writable` all'avvio prova scrittura e apertura e dice il file e il `chown` da fare.
    [x] Documentazione: README con reverse proxy (Caddy, nginx), aggiornamento, ep:/NFO episodi, funzioni nuove.
    **Decisione dell'utente (15/11/2026): solo Docker. Niente binari per Windows/macOS/Linux per ora.**
-7. Fase 6: [x] documento OpenAPI con gli schemi dei dati, generati dai tipi TypeScript della web UI
+7. Fase 6: [x] app Android nativa (16/11/2026, vedi Registro). [x] documento OpenAPI con gli schemi dei dati, generati dai tipi TypeScript della web UI
    (`scripts/openapi-schemas.sh` → `api/openapi_schemas.json`, tabella route→schemi in `api/openapi_map.rs`, test che
    route e riferimenti esistano), `operationId` dal percorso; `scripts/generate-clients.sh` valida il documento e
    genera i client Kotlin e Swift (openapi-generator 7.12, in `clients/`, non versionato). Restano le app Android/TV
@@ -477,6 +483,189 @@ Aggiornati il 15/11/2026. Stato dell'installazione dell'utente: in `PROGRESS.loc
 
 ## Registro
 
+- 2026-11-19 — **0.1.14**: guida XMLTV da file locale (lista M3U con percorso sul server) non si caricava: la
+  cartella della cache non esisteva ancora (si creava solo per i download http). Copertine degli audiolibri prese da
+  Audible segnate con origine `audible` (prima `tmdb`). Prova di contratto Android estesa alla Live TV (sorgente M3U
+  + XMLTV locale, stato, canali con il programma in onda, avvio HLS): 78 OK; test JVM dell'app verdi.
+  Provata la 0.1.13 pubblicata su una copia del DB vero: migrazioni 0025–0026 in 40 s, home, librerie, ricerca,
+  pannello e strato Jellyfin rispondono. Sul server dell'utente la libreria degli audiolibri c'è già: 16.112 libri,
+  3.848 associati (3.630 con Audible), 28 da verificare, il resto in coda, nessun errore.
+  **L'aggiornamento del server di produzione aspetta la conferma dell'utente** (bloccato dai permessi).
+
+- 2026-11-18 notte — **Live TV con Dispatcharr (0.1.13; la 0.1.12 ha un Cargo.lock sbagliato e non si compila)**, richiesta dell'utente ("fai tutta l'implementazione" del
+  piano). Migrazione 0026: `tv_sources`, `tv_channels`, `tv_programs` (+FTS), `user_tv_favorites`, `tv_recordings`,
+  permessi `users.allow_livetv`, `livetv_groups`, `allow_recording`.
+  - Sorgenti (`livetv/mod.rs`): Dispatcharr (M3U `/output/m3u` + XMLTV `/output/epg`, indirizzi riportati all'host
+    della sorgente; UUID del canale dall'URL del flusso, id numerico dall'API REST con `X-API-Key` per le
+    registrazioni), M3U + XMLTV (anche file e .gz), HDHomeRun (`lineup.json`), Xtream Codes (`player_api.php`).
+    XMLTV letto in streaming con quick-xml (`livetv/xmltv.rs`), finestra di giorni, abbinamento per id e poi per nome.
+    Lavoro `refresh_tv_source` in corsia `livetv`, pianificato ogni minuto (canali ogni 6 h, guida ogni 12 h).
+  - Visione (`livetv/stream.rs`): ffprobe del canale (codec in cache 24 h), variante copy/audio/transcode/direct,
+    un FFmpeg per canale e variante condiviso, HLS a finestra (2 s × 8), fermato 30 s dopo l'ultimo spettatore,
+    riacceso se cade; deinterlacciamento yadif per il DVB; limite di flussi della sorgente; sessioni dal vivo nel
+    pannello (stessa forma di SessionView) e nel limite di flussi dell'utente; un dispositivo una cosa alla volta.
+  - API (`api/livetv.rs`): canali con in onda/successivo, gruppi, guida a finestre, ricerca FTS, preferiti, logo in
+    cache, play/ping/stop, `/api/v1/live/{sessione}/{index.m3u8|segN.ts|stream.ts}`, registrazioni (Dispatcharr:
+    singole, regole di serie, stop di quelle in corso, file collegato alla libreria), amministrazione delle sorgenti
+    con prova senza salvare, canali nascosti.
+  - Strato Jellyfin: vista "Live TV", `/LiveTv/Info|Channels|Programs|Programs/Recommended|GuideInfo|Timers|
+    SeriesTimers`, canali e programmi in `/Items/{id}`, PlaybackInfo con MPEG-TS infinito, `/Videos/{canale}/stream.ts`
+    (anche senza token con il PlaySessionId). `jellyfin-check.py`: 13 chiamate conformi allo schema 12.4.
+  - Web: pagina TV (guida a griglia caricata a blocchi, elenco canali, ricerca, registrazioni, scheda del
+    programma), player dal vivo (`/tv/watch/:id`: cambio canale con frecce e numeri, mini guida, ripiego sulla
+    conversione se il browser non decodifica), "In onda ora" in home (preferenze versione 3), Amministrazione ›
+    Live TV, permessi nel dialogo utenti. App Android: schermata TV dalle Librerie e `LiveTvActivity` (Media3 legge
+    l'MPEG-TS, canale su/giù dal telecomando).
+  - Prove: 160 test; server di prova con Dispatcharr 0.34.1 e una sorgente IPTV finta (3 canali: H.264+AAC,
+    H.264+AC3, MPEG-2 576i+MP2) — canali e 446 programmi, copia, AC3→AAC, MPEG-2→H.264 deinterlacciato, flusso
+    diretto, registrazione singola e serie create in Dispatcharr, Chrome desktop e telefono (guida, scheda,
+    player, cambio canale, mini guida), PlaybackInfo e stream dello strato Jellyfin. Nota: Dispatcharr accumula 4
+    blocchi prima di mandare un canale (con canali a bassissimo bitrate ~20 s): tempi limite di apertura 40–45 s.
+    **Da provare dall'utente** con il suo Dispatcharr e con Infuse/Swiftfin (Live TV).
+
+- 2026-11-18 sera — Piano: Live TV con Dispatcharr (`docs/piano-di-progetto.md`, sezione omonima), richiesta
+  dell'utente; SRS tolto. Dispatcharr resta un servizio separato: Platea legge canali e guida (API REST con X-API-Key,
+  oppure M3U + XMLTV, HDHomeRun, Xtream Codes), trasforma il flusso MPEG-TS in HLS dal vivo condiviso per canale,
+  delega le registrazioni a Dispatcharr e le legge come libreria. Sei fasi, strato Jellyfin LiveTv per Infuse e
+  Swiftfin. Interfacce verificate nel codice di Dispatcharr 0.34.1. Solo progetto, nessun codice.
+- 2026-11-18 sera — **Audiolibri (0.1.11)**. Richiesta dell'utente: supporto agli audiolibri, metadati e copertine come
+  Emby/Jellyfin, un buon player web. Nuovo tipo di libreria `audiobooks`, elementi `audiobook` (migrazione 0025: i CHECK
+  si allargano riscrivendo lo schema con `writable_schema`, niente copia delle tabelle; la connessione di scrittura si
+  riapre dopo le migrazioni; colonna `media_files.tags` con i tag dei file audio; ruoli `author`/`narrator`).
+  - Riconoscimento (`platea-naming/src/audiobook.rs`): cartella con file audio = un libro, file = parti (traccia, poi
+    data nel nome per i podcast, poi ordine naturale); `CD1`/`Disc 2` appartengono al libro sopra; ogni `.m4b` è un
+    libro (più m4b in una cartella = serie/raccolta, la cartella diventa la collezione); `Libro (1).m4b` = copia,
+    `Libro - Parte 1.m4b` = parte; nomi tipo `Autore - Titolo 2021 Serie 4 Letto da Lettore @tag`.
+  - Metadati (`metadata/audiobook.rs`): metadata.json (Audible o Audiobookshelf) e .opf → NFO (album.nfo di Jellyfin,
+    book.nfo) e desc.txt/reader.txt → tag del primo file → nome; poi il catalogo pubblico Audible (`api.audible.<paese>`,
+    per ASIN o titolo+autore, punteggio con la durata; dubbi → "Da verificare", Identifica accetta titolo o ASIN).
+    In un libro a più file con album diversi (raccolta di puntate) titolo e trama di album/NFO non valgono.
+    Traduttori e prefatori di Audible tolti dagli autori. Autori anche in `original_title`, così la ricerca li trova.
+    Copertina: immagine nella cartella → Audible (1024 px) → incorporata (estratta con FFmpeg, senza ricodifica).
+    Impostazioni `metadata.audible` (attivo) e `metadata.audible_region` ("auto" = paese della libreria).
+  - Riproduzione: una sessione per parte (`playback/info` con `start_ms` nel libro, risponde `part_offset_ms` e
+    `book_duration_ms`), posizione e durata della sessione sono quelle del libro (pannello admin corretto); un libro è
+    finito a meno di un minuto dalla fine, non al 90%. File che il browser non legge: HLS solo audio (niente keyframe).
+    `audiobook.rs`: parti, durata totale (aggiornata dopo ogni analisi), capitoli sull'intero libro.
+  - Web: player persistente (`audio/AudioPlayer.tsx` + `AudioBar.tsx`): barra in basso su ogni pagina, vista completa
+    con capitoli, velocità 0,5–3× (tono invariato), salti configurabili, timer (minuti o fine capitolo, dissolvenza),
+    Media Session (schermata di blocco, cuffie), avanzamento ogni 10 s/pausa/chiusura, ripresa dopo pause lunghe ed
+    errori, libro ripreso dopo un ricaricamento. Pagina del libro (`pages/Audiobook.tsx`), copertine quadrate, "Continua
+    ad ascoltare" in home (preferenze `home_sections_version` 2: compare una volta anche a chi aveva già scelto).
+    Lo strato Jellyfin non mostra le librerie di audiolibri.
+  - Prove: 150 test; server di prova con 8 cartelle vere (65 file, 30 libri) — scansione 76 ms, tutti associati ad
+    Audible con copertina in ~1 min; API (direct play 206, HLS solo audio con segmento 100 a 600,2 s, finito/posizione,
+    ricerca per autore); Chrome con Playwright desktop e telefono (riproduzione, salto di capitolo, 1,5×, timer, parti
+    mp3, ripresa tra dispositivi e dopo ricarica, zero errori). Migrazione provata su una copia del DB vero: integrità
+    ok, avvio in 37 s. **Da fare dall'utente:** creare la libreria di audiolibri (profilo
+    Remoto) e provare il player su iPhone (schermata di blocco, riproduzione in background).
+
+- 2026-11-18 — **Findroid: il video non partiva (0.1.10)**. Dopo il login (ok con la 0.1.9) la riproduzione restava
+  ferma: Findroid apre `/Videos/{id}/stream?static=true&…` con ExoPlayer senza token (né intestazioni né `api_key`) e
+  Platea rispondeva 401 a ogni tentativo. Jellyfin non chiede l'autenticazione su quell'URL; Platea sì, ma ora accetta
+  lo stream senza token se c'è un PlaybackInfo recente (12 h, rinnovate a ogni richiesta) di un utente autenticato
+  per lo stesso elemento: riconosciuto dal `PlaySessionId` dato in risposta o, se manca, dallo stesso IP; il token di
+  quel PlaybackInfo deve esistere ancora (`StreamUser` e `STREAM_GRANTS` in `api/jellyfin.rs`). Provato su server di
+  prova: 206 con PlaySessionId e dallo stesso IP, 401 su altri film, PlaySessionId inventato o di un altro film, e
+  dopo il logout. **Da confermare dall'utente su Findroid.**
+- 2026-11-18 — **Findroid (Android): login e API conformi all'SDK Kotlin di Jellyfin (0.1.9)**. Findroid dava "errore
+  sconosciuto" subito dopo il login (200): l'SDK Kotlin di Jellyfin 1.9.4 (API 12.4) rifiuta le risposte se manca un
+  campo non nullable. Mancavano: UserConfiguration/UserPolicy (DisplayMissingEpisodes, SyncPlayAccess, …),
+  SessionInfo (SupportedCommands, IsActive, …), nelle sorgenti (GenPtsInput, HasSegments, TranscodingSubProtocol…),
+  nei flussi (IsInterlaced, VideoRange anche per audio/sottotitoli, AudioSpatialFormat…), `Studios[].Id`
+  (prefisso GUID `4000…`, solo in uscita), MediaType e UserData.ItemId delle librerie; preferiti/visti ora
+  restituiscono lo UserItemDataDto completo; aggiunto `POST /Devices/Options`. Nuovo `scripts/jellyfin-check.py`:
+  confronta le risposte con lo schema OpenAPI di Jellyfin. Le 37 chiamate di Findroid (presi dal suo
+  `JellyfinRepositoryImpl`) passano con 0 problemi su un server di prova con copia del DB.
+  Nota: `/tmp` dell'host è un tmpfs da 7,9 GB: le copie del DB (4 GB) vanno in `/var/tmp`, non nello scratchpad.
+  **Da confermare dall'utente su Findroid**; log HTTP dettagliato attivo in .env, rimettere `PLATEA_LOG=info` dopo.
+- 2026-11-17 sera — **Personalizzazione completa: nome, logo, "Nascondi Platea" (0.1.8)**. Richiesta dell'utente: col
+  nome scelto dall'amministratore (es. "itdrive") non si deve capire che il server è Platea, e si può cambiare il logo.
+  Server: `api/branding.rs` (logo in `data/branding/`: SVG com'è, raster → `logo.png` + icone quadrate 192/512;
+  servito con CSP sandbox; versione in `logo.json`, in memoria in `AppState.branding`), impostazioni
+  `general.white_label` e `general.source_url`. `/api/v1/system/info` ha `white_label`, `logo`, `source_url`; `product`
+  diventa il nome del server. Testata di index.html (titolo, descrizione, favicon, apple-touch-icon) e manifest
+  generati dal server: nginx li inserisce con **SSI** (`<!--# include virtual="/api/v1/branding/head.html" -->`
+  in `index.html`, `ssi on` in `location /`) e inoltra `/manifest.webmanifest`; con `PLATEA_WEB_DIR` il server sostituisce
+  il segnaposto da sé. Senza logo e con Platea nascosto: icona con l'iniziale (`/api/v1/branding/icon.svg`).
+  Tolti gli altri "Platea" visibili: OpenAPI (titolo col nome), Jellyfin (`PlateaVersion` via, provider di
+  autenticazione con i nomi di Jellyfin), mittente Discord dei webhook, messaggi su sottotitoli, ripristino, nodi.
+  Web UI: `{app}` in ogni testo (`setAppName` in i18n, impostato dalla sessione), `Mark` = logo / iniziale / P,
+  logo largo senza il nome accanto, ultimo marchio visto in `localStorage` (`platea.brand`) per la pagina di
+  collegamento, pannello Logo in Impostazioni › Generali, "Platea Web" mostrato col nome del server, file scaricati
+  `<nome>-backup.db`. Android: `Mark` mostra logo (coil-svg) o iniziale, Informazioni col nome del server.
+  Restano visibili solo a chi cerca: immagini Docker, comando `platea`, `X-Platea-Key`, chiavi del browser, nome e
+  icona dell'app Android nel launcher, nomi dei file interni (platea.db, backup).
+  Provato su uno stack di prova (porte 18080/18096, dati in scratchpad): SSI e manifest col nome e col logo, icone
+  512 PNG, monogramma, OpenAPI, System/Info/Public; browser (Playwright) su desktop e telefono: login, home,
+  Informazioni, Impostazioni senza "Platea" nel testo.
+
+- 2026-11-17 — **Chiavi API con ambito `admin` (0.1.7)**. Prima le chiavi avevano solo l'ambito `scan`: un pannello
+  esterno che crea e gestisce gli account (utenti, password, stream, librerie, blocco, sessioni, dispositivi) doveva
+  fare il login con un amministratore. Ora una chiave può avere ambito `admin`: nell'intestazione `X-Platea-Key` vale
+  come un amministratore su tutta l'API (`resolve_admin_key` in `auth.rs`, utente sintetico `user_id` 0 di nome
+  "API <nome chiave>", che compare nel registro attività). Vale anche per le scansioni. In Sistema › Chiavi API si
+  sceglie l'ambito, con avviso per `admin`. README aggiornato. Provato dal vivo: creazione utente, password (login ok),
+  `max_streams`, `library_ids` senza la libreria 4k, `allow_transcode`, `disabled`, sessioni, dispositivi, eliminazione;
+  una chiave `scan` riceve 403 "Questa chiave API non ha l'ambito admin".
+- 2026-11-16 notte — **App Android provata sugli emulatori e ridisegnata** (richiesta dell'utente: "verifica con
+  l'emulatore, sistema tutti i problemi, migliora la grafica"). Prove sul Mac dell'utente: emulatori telefono
+  (API 36), tablet (API 36) e Android TV (API 34), server di prova dall'immagine ghcr con media sintetici e un TMDB
+  finto che disegna locandine e sfondi (strumenti nello scratchpad, non versionati). Build locale con JDK 21
+  (`cd Android && ./gradlew assembleDebug`, `local.properties` non versionato).
+  Bug corretti: (1) **dopo il login si tornava al login** (campi vuoti; sulla TV un nuovo codice Quick Connect):
+  `Session.reload()` girava nella coroutine della schermata di accesso, che usciva dalla composizione appena lo
+  stato passava a Loading; l'annullamento faceva fallire `/me`. Ora ricaricamento nello scope della sessione
+  (`acceptToken`, `logout`, `retry`) e la CancellationException non è più un errore. (2) Tema chiaro all'avvio sui
+  telefoni in modalità chiara: ora il tema è del dispositivo come nella web UI, scuro predefinito (`Store.theme`;
+  "Come il sistema" = `auto`). (3) Icone della barra di stato illeggibili: colore secondo il tema e velo sotto la
+  barra di stato. (4) Marchio con la P bianca fissa (invisibile sul chiaro): disegnato col colore del tema.
+  (5) Sezione della barra non evidenziata nelle pagine interne. (6) Su TV lo scorrimento "a perno" di Compose
+  tagliava la parte alta di Home e schede: `TvBringIntoView` scorre solo quanto serve. (7) Sul tablet la barra
+  laterale finiva prima della barra di navigazione. (8) Titoli, filtri e lettere fuori margine nelle griglie.
+  (9) I test delle schermate si bloccavano (runBlocking sul thread principale): login del test su un altro thread
+  con scadenza di 60 s, timeout di 15 min sul task Gradle e di 30 min sul job CI, ID dispositivo fisso nei test.
+  Grafica: font Geist e Geist Mono inclusi (OFL, licenza in `assets/licenses`), scala tipografica del marchio
+  (display/h1/h2/eyebrow/mono), Home con carosello "In scena" (fino a 5, avanzamento ogni 8 s, uno solo sulla TV),
+  locandine con angoli 6 dp, filo interno e luce blu a fuoco col telecomando, scheda con sfondo grande, tag tecnici
+  in mono (risoluzione, HDR, codec, audio), Riproduci a tutta larghezza sul telefono e azioni con etichetta,
+  librerie come card con lo sfondo di un titolo recente, campi `surface-2`, account a righe (scelte a destra,
+  Altro con Informazioni/Cambia server/Esci), stati vuoti col marchio monocromatico, Play del player con la luce.
+  Test: 6 di contratto + 33 schermate (telefono, tablet, TV) verdi; APK di rilascio ~3,7 MB provato (login, direct
+  play MP4, remux MKV+AC3). **Firma:** il 2026-11-17, su autorizzazione dell'utente, creata la chiave di rilascio
+  (RSA 4096, alias `platea`) e caricati i segreti `ANDROID_KEYSTORE_*`: da qui in poi gli APK della CI sono tutti
+  firmati con la stessa chiave e gli aggiornamenti si installano sopra. Chi ha un APK precedente deve disinstallarlo
+  una volta. La chiave non è nel repository (dove sta: `PROGRESS.local.md`).
+
+- 2026-11-16 — **App Android nativa** (`Android/`, richiesta dell'utente: "completa con tutte le schermate e il player,
+  per telefoni, tablet e Android TV tipo Fire Stick"). Una sola app Kotlin + Jetpack Compose + Media3 (ExoPlayer),
+  minSdk 22 (Fire OS 5), pacchetto `app.platea`. Su TV (leanback/Fire TV/niente touch) barra laterale, focus visibile
+  col telecomando, accesso con Quick Connect come prima scelta; su tablet barra laterale, su telefono barra in basso.
+  Schermate: collegamento al server (prova https, :8096, :8080), server irraggiungibile, login con messaggio, Quick
+  Connect, Home (in scena, continua a guardare, prossimi episodi, aggiunti per libreria, ordine delle preferenze),
+  Librerie, Libreria (ordine, filtri, decennio, qualità, genere, lettere, ricerca, pagine col cursore), generi/studi,
+  Ricerca divisa per libreria, Scheda (film/serie/stagione/episodio/collezione: riprendi/dall'inizio, trailer su
+  YouTube, visto, preferito, playlist, download col DownloadManager, stagioni, episodi mancanti, extra, dettagli
+  tecnici per versione, cast, simili), Persona, Playlist (riproduci tutto, sposta, togli, rinomina, condividi,
+  elimina), Account (preferenze salvate come oggetto intero, home, tema, collega un dispositivo, dispositivi,
+  password, cambia server, esci), Informazioni (profilo del dispositivo).
+  Player (`player/`): attività a sé, orizzontale sui telefoni, immersivo, picture-in-picture, MediaSession. Profilo dal
+  `MediaCodecList` (H.264/HEVC/AV1/VP9 con 10 bit e risoluzione massima) + passthrough AC3/E-AC3/DTS/TrueHD +
+  HDR dello schermo (`data/Profile.kt`). Direct play di MKV/MP4, HLS per remux/transcodifica, sottotitoli WebVTT
+  esterni (a immagine: nuova decisione impressa), audio cambiato nel file in direct play, qualità, capitoli,
+  anteprime trickplay, doppio tocco, D-pad (OK play/pausa, ←/→ salti, barra con punto d'arrivo), tasti media,
+  ripiego automatico sulla transcodifica (errore o traccia non decodificabile), riapertura su 410, avanzamento ogni
+  10 s, stop, episodio/voce successiva con conto alla rovescia, comandi dalla dashboard (WebSocket).
+  Build: `scripts/gradle.sh` (immagine `Android/docker`, JDK 17 + SDK 35). Prove: niente KVM qui, quindi niente
+  emulatore. `scripts/android-test/contract.py` avvia un server di prova separato (porta 18196, solo `./media`),
+  72 controlli sull'API come la usa l'app (anche decisioni: telefono HEVC → direct play, Fire TV vecchio → transcodifica,
+  MKV+AC3 su telefono → remux con AAC) e salva le risposte in `Android/app/src/test/resources/contract/` (token tolti);
+  `ContractTest` le decodifica coi modelli dell'app (6/6, anche in CI). `ScreensTest` (Robolectric + Roborazzi)
+  disegna le schermate vere sulla JVM collegate al server di prova, per telefono, tablet e TV (33/33), immagini in
+  `Android/app/build/screens/`. CI: `.github/workflows/android.yml` (test + APK; con un tag allega platea-X.Y.Z.apk
+  alla release). APK di rilascio ~3,2 MB. **Da provare dall'utente su dispositivi veri** (telefono, Fire TV).
+  Firma: per ora chiave di debug; per aggiornamenti senza disinstallare servono i segreti ANDROID_KEYSTORE_* (vedi
+  il workflow). Amministrazione: resta nella web UI (non nell'app).
 - 2026-11-16 — Versione 0.1.6 (insieme alle voci sotto): Panoramica › Risorse con i grafici di CPU (macchina e
   Platea, cgroup del container compreso FFmpeg), rete del container (inviati/ricevuti), memoria e riproduzioni/
   transcodifiche; ultima ora (ogni 5 s) o 24 ore (media al minuto), solo in memoria (`src/metrics.rs`,

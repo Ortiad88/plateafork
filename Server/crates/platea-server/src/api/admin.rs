@@ -82,14 +82,19 @@ async fn overview(State(state): State<Shared>, _a: AdminUser) -> ApiResult<Json<
         bandwidth += s.bitrate.unwrap_or(0);
         sess.push(crate::sessions::session_view(&state, s).await);
     }
+    for s in live_views(&state).await {
+        sess.push(s);
+    }
     let (queued, running, failed): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM jobs WHERE state = 'queued'), (SELECT COUNT(*) FROM jobs WHERE state = 'running'), (SELECT COUNT(*) FROM jobs WHERE state = 'failed')",
     )
     .fetch_one(&state.db.read)
     .await?;
-    let (movies, series, episodes, files, review): (i64, i64, i64, i64, i64) = sqlx::query_as(
+    let (movies, series, episodes, files, review, audiobooks): (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM items WHERE kind='movie'), (SELECT COUNT(*) FROM items WHERE kind='series'), (SELECT COUNT(*) FROM items WHERE kind='episode'),
-                (SELECT COUNT(*) FROM media_files WHERE state = 'present'), (SELECT COUNT(*) FROM items WHERE match_state IN ('review','unmatched'))",
+                (SELECT COUNT(*) FROM media_files WHERE state = 'present'),
+                (SELECT COUNT(*) FROM items WHERE match_state IN ('review','unmatched') AND kind IN ('movie','series','audiobook')),
+                (SELECT COUNT(*) FROM items WHERE kind='audiobook')",
     )
     .fetch_one(&state.db.read)
     .await?;
@@ -130,7 +135,7 @@ async fn overview(State(state): State<Shared>, _a: AdminUser) -> ApiResult<Json<
         },
         "transcode_slots": { "hw_used": hw_used, "hw_max": hw_max, "sw_used": sw_used, "sw_max": sw_max },
         "jobs": { "queued": queued, "running": running, "failed": failed },
-        "library": { "movies": movies, "series": series, "episodes": episodes, "files": files, "review": review },
+        "library": { "movies": movies, "series": series, "episodes": episodes, "audiobooks": audiobooks, "files": files, "review": review },
         "system": { "memory_rss_bytes": mem, "load_1m": load, "cpus": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1), "uptime_ms": now_ms() - state.started_at, "open_files": crate::stream::open_files_count() },
         "alerts": alerts,
     })))
@@ -150,7 +155,24 @@ async fn sessions(State(state): State<Shared>, _a: AdminUser) -> ApiResult<Json<
     for s in &all {
         out.push(crate::sessions::session_view(&state, s).await);
     }
+    out.extend(live_views(&state).await);
     Ok(Json(json!({ "items": out })))
+}
+
+/// Visioni della Live TV come righe del pannello, con il programma in onda.
+async fn live_views(state: &Shared) -> Vec<crate::sessions::SessionView> {
+    let mut out = Vec::new();
+    for s in state.live.sessions() {
+        let program: Option<String> = sqlx::query_scalar("SELECT title FROM tv_programs WHERE channel_id = ? AND start_ms <= ?2 AND end_ms > ?2 LIMIT 1")
+            .bind(s.channel_id)
+            .bind(now_ms())
+            .fetch_optional(&state.db.read)
+            .await
+            .ok()
+            .flatten();
+        out.push(crate::livetv::stream::session_view(state, &s, program));
+    }
+    out
 }
 
 #[derive(Deserialize, Default)]
@@ -307,6 +329,11 @@ async fn describe_jobs(state: &Shared, jobs: &mut [crate::jobs::JobView]) -> Api
 }
 
 async fn kill_session(State(state): State<Shared>, AdminUser(admin): AdminUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    if let Some(s) = crate::livetv::stream::stop_session(&state, &id) {
+        state.events.to_user(s.user_id, "playback.stopped", json!({ "session_id": id, "by": "admin" }));
+        state.db.activity(Some(admin.user_id), "session_killed", &format!("{} ha interrotto la Live TV di {}", admin.username, s.username), None).await;
+        return Ok(Json(json!({ "ok": true })));
+    }
     let s = crate::sessions::stop_session(&state, &id).await.ok_or_else(|| ApiError::not_found("Sessione"))?;
     state.events.to_user(s.user_id, "playback.stopped", json!({ "session_id": id, "by": "admin" }));
     state.db.activity(Some(admin.user_id), "session_killed", &format!("{} ha interrotto la riproduzione di {}", admin.username, s.username), None).await;
@@ -468,7 +495,8 @@ async fn settings_import(State(state): State<Shared>, AdminUser(admin): AdminUse
 async fn review(State(state): State<Shared>, _a: AdminUser) -> ApiResult<Json<Value>> {
     let rows: Vec<(i64, String, String, Option<i64>, String, Option<f64>, String)> = sqlx::query_as(
         "SELECT i.id, i.kind, i.title, i.year, i.match_state, i.match_score, l.name FROM items i JOIN libraries l ON l.id = i.library_id
-         WHERE i.match_state IN ('review','unmatched') AND i.kind IN ('movie','series') ORDER BY i.added_at DESC LIMIT 500",
+         WHERE (i.match_state IN ('review','unmatched') AND i.kind IN ('movie','series')) OR (i.match_state = 'review' AND i.kind = 'audiobook')
+         ORDER BY i.added_at DESC LIMIT 500",
     )
     .fetch_all(&state.db.read)
     .await?;
@@ -479,8 +507,8 @@ async fn review(State(state): State<Shared>, _a: AdminUser) -> ApiResult<Json<Va
                 .bind(id)
                 .fetch_optional(&state.db.read)
                 .await?;
-        let cands: Vec<(String, String, Option<i64>, f64, Option<String>)> =
-            sqlx::query_as("SELECT provider_id, title, year, score, poster_path FROM match_candidates WHERE item_id = ? ORDER BY score DESC LIMIT 5")
+        let cands: Vec<(String, String, Option<i64>, f64, Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT provider_id, title, year, score, poster_path, overview FROM match_candidates WHERE item_id = ? ORDER BY score DESC LIMIT 5")
                 .bind(id)
                 .fetch_all(&state.db.read)
                 .await?;
@@ -493,9 +521,9 @@ async fn review(State(state): State<Shared>, _a: AdminUser) -> ApiResult<Json<Va
             "match_score": score,
             "library": lib,
             "path": file,
-            "candidates": cands.into_iter().map(|(p, t, y, s, pp)| json!({
-                "provider_id": p, "title": t, "year": y, "score": s,
-                "poster": pp.map(|x| format!("{}/w185{x}", crate::metadata::tmdb::IMAGE_BASE.as_str())),
+            "candidates": cands.into_iter().map(|(p, t, y, s, pp, o)| json!({
+                "provider_id": p, "title": t, "year": y, "score": s, "overview": if kind == "audiobook" { o } else { None },
+                "poster": pp.map(|x| super::items::candidate_poster(&x)),
             })).collect::<Vec<_>>(),
         }));
     }

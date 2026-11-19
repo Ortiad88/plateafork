@@ -33,6 +33,8 @@
 .pl-field__control:has(> select) { position: relative; }
 .pl-field__control select { padding-inline-end: 24px; }
 .select-chevron { position: absolute; inset-inline-end: 12px; pointer-events: none; }
+.home .hero__meta { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.pl-poster__art.square img { position: absolute; inset: 0; }
 
 /* Catalogo */
 .catalogue__head { align-items: center; margin-bottom: 18px; }

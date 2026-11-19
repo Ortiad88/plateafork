@@ -1,22 +1,48 @@
 # Platea
 
-Platea is an open source media server for movies and TV shows, written in Rust, that plays the original file whenever the client can and works well with libraries on cloud storage.
+Platea is an open source media server for movies, TV shows, audiobooks and live TV, written in Rust, that plays the original file whenever the client can and works well with libraries on cloud storage.
 
 ## Compatible apps
 
 | App | Devices | Status |
 | --- | --- | --- |
 | Platea web app | Any browser on a computer, tablet or phone. Can be installed as a web app. | Works |
+| Platea for Android | Android phones and tablets, Android TV, Google TV, Fire TV (Fire OS) | Works (tested on phone, tablet and Android TV emulators), see [Android app](#android-app) |
 | [Infuse](https://firecore.com/infuse) | iPhone, iPad, Apple TV, Mac | Works (tested with Infuse 8.5 on iPhone) |
 | [Swiftfin](https://github.com/jellyfin/Swiftfin) | iPhone, iPad, Apple TV | Works (tested with Swiftfin 1.7 on iPhone) |
 | [Findroid](https://github.com/jarnedemeulemeester/findroid) | Android phones and tablets | Should work, not tested yet |
 | [Jellyfin for Android TV](https://github.com/jellyfin/jellyfin-androidtv) | Android TV, Google TV, Fire TV | Should work, not tested yet |
 | Official "Jellyfin" app | Phones, desktop | Does not work, see below |
-| Native Platea apps | Android, Android TV, iOS | Planned |
+| Native Platea app for iOS | iPhone, iPad, Apple TV | Planned |
+
+Audiobooks play in the Platea web app. They are not shown to Infuse and the Jellyfin apps.
 
 Infuse and the Jellyfin apps connect to Platea as if it were a Jellyfin server: use the server address on port 8096 (or a hostname that points to it) and your Platea username and password. Platea reports itself as Jellyfin 12.1 and implements the part of the Jellyfin API these apps use. Infuse always plays the original file. For the other apps Platea reads the device profile and remuxes or transcodes to HLS when the app can't play a format.
 
 The official "Jellyfin" app for phones and desktops doesn't draw its own screens. It loads the Jellyfin web interface from the server at `/web/`, which Platea doesn't include, so it stops with a 404 error. The Android TV app is a native app and is not affected.
+
+## Android app
+
+One app for phones, tablets and TVs, Android 5.1 or later. That includes Fire TV sticks from Fire OS 5 on.
+
+Install it:
+
+1. Download `platea-<version>.apk` from the [latest release](https://github.com/enrico1203/Platea/releases/latest).
+2. On a phone or tablet, open the file and allow installing from your browser or file manager. On a Fire TV or Android TV, use the Downloader app or `adb install platea-<version>.apk`.
+3. Open Platea and type the server address, for example `192.168.1.10:8096` or `https://platea.example.com`. The app tries `https`, port 8096 and port 8080 by itself.
+4. Sign in with your username and password. On a TV the app shows a 6-digit code instead. Confirm it from a device that is already signed in: Account › Connect a device in the web app or in the Android app, or `<server>/link`.
+
+What it does:
+
+- Home with what you're watching, next episodes and recent titles per library, libraries with filters and A–Z, search, title pages with seasons, missing episodes, extras, cast and technical details, people, genres, playlists, account and playback preferences.
+- The app tells the server which video codecs the device decodes (H.264, HEVC, AV1, VP9, with 10 bit and HDR) and which audio formats the TV or receiver takes in passthrough (AC3, E-AC3, DTS, TrueHD). ExoPlayer reads MKV, MP4 and TS directly, so most files play as they are. The rest are remuxed or transcoded by the server, and the player shows which and why.
+- Player with subtitles and audio tracks, quality, chapters, previews on the seek bar, double tap to skip, next episode, picture-in-picture on phones, and remote control from the web dashboard.
+- On a TV it uses a side menu, large focus marks for the remote and sign-in with a code. On tablets it uses the side menu too.
+- Dark theme by default, like the web app. Light, or the system setting, can be chosen in Account.
+
+Updating: release APKs are signed with the same Platea key, so a new version installs over the previous one and keeps your server and sign-in. APKs built before 17 November 2026 (0.1.6 and older) used a temporary key: if you have one of those, uninstall it once, install the new APK and sign in again; later updates install normally.
+
+Fire TV models with Vega OS (Fire TV Stick 4K Select and newer) don't run Android apps.
 
 ## Quick start
 
@@ -90,6 +116,8 @@ The [`docker-compose.yml`](docker-compose.yml) in this repository is more comple
 - Fast scans. A scan only lists folders, several at a time, and opens no files when nothing changed. Thousands of movies on an rclone mount are listed in under a minute. New files on local disks show up within seconds.
 - A missing mount never deletes anything. If the library root is empty or unreadable, the scan stops. If many files disappear at once, nothing is removed until you confirm.
 - Metadata from TMDB, from Kodi `.nfo` files (episode NFOs included) and from Plex `.plexmatch` files. Media folders are never written to.
+- Live TV from [Dispatcharr](https://github.com/Dispatcharr/Dispatcharr), an M3U playlist with an XMLTV guide, an HDHomeRun or an Xtream Codes account: guide, favorites, channel switching, recordings through Dispatcharr, and the same channels in Infuse and Swiftfin. See [Live TV](#live-tv).
+- Audiobooks: a library type of its own, with metadata from the files and from Audible, chapters, series, and a web player that keeps playing while you browse (speed, sleep timer, chapter list, lock screen controls). See [Audiobooks](#audiobooks).
 - Automatic collections, trailers from TMDB, local extras (`Extras/`, `Trailers/`, `Featurettes/`, files ending in `-trailer` and similar) and missing episodes shown in each season.
 - Per-user settings: audio and subtitle language, default quality at home and away, autoplay of the next episode, home page layout, profile picture.
 - Per-user limits: libraries, age rating, hidden or allowed genres, playback hours, downloads, remote access, account expiry date, lockout after failed logins.
@@ -97,6 +125,7 @@ The [`docker-compose.yml`](docker-compose.yml) in this repository is more comple
 - Seek bar thumbnails, chapters, subtitles uploaded by an admin or downloaded from OpenSubtitles, shared playlists.
 - Webhooks for Discord, ntfy or any URL: playback, new titles, sign-ins and mount problems.
 - Everything is configured from the web dashboard. There are no config files to edit after the first start.
+- Your own brand. Set the server name and upload a logo in Settings › General, then turn on "Hide Platea": the web app, its home screen icon, the About page, the API docs, Jellyfin apps and notifications show only your name and logo. The Android app shows them after it connects.
 
 ## Configuration
 
@@ -216,7 +245,11 @@ curl -X POST http://<host>:8096/api/v1/scan/path \
   -d '{"path": "/media/movies/New Movie (2026)"}'
 ```
 
-API keys are created in Administration › System.
+API keys are created in Administration › System. A key has a scope: `scan` can only start scans, `admin` acts as an administrator on the whole API (users, sessions, devices). Use an `admin` key for external panels that create and manage accounts, and send it in the `X-Platea-Key` header:
+
+```sh
+curl http://<host>:8096/api/v1/users -H "X-Platea-Key: <admin api key>"
+```
 
 ### Remote access with a Cloudflare tunnel
 
@@ -305,6 +338,37 @@ Local metadata is read once and never written:
 - `Title (Year).nfo` or `movie.nfo` next to a movie, `tvshow.nfo` in a show folder and `<episode>.nfo` next to an episode (Kodi format). With a TMDB key they give the exact ID. Without one, their fields become the metadata.
 - `.plexmatch` in a movie or show folder (Plex format: `title:`, `year:`, `tmdbid:`, `imdbid:`, `tvdbid:`, `guid:`). It wins over NFO files. In a show folder, `ep:` lines map files with any name to episodes, for example `ep: S01E01: /Season 1/Pilot.mkv`.
 
+## Audiobooks
+
+Create a library of type Audiobooks. How files become books:
+
+- A folder with audio files (m4b, m4a, mp3, flac, ogg, opus, wma…) is one book, and its files are the parts, in track order, then in name order. Subfolders named `CD1`, `Disc 2` and similar belong to the book above them.
+- Every `.m4b` is a book of its own, so a folder with several `.m4b` files is a series or a collection. Duplicates like `Book (1).m4b` count once, and `Book - Part 1.m4b`, `Book - Part 2.m4b` are parts of one book.
+- A file in the library root is a book.
+- Folder names like `Author - Title 2021 Read by Narrator` are understood when nothing better is available.
+
+Metadata, from the most precise: `metadata.json` (an Audible product file or the Audiobookshelf format) and `metadata.opf`, then `.nfo` files (`album.nfo` written by Jellyfin, `book.nfo`, `<book>.nfo`), `desc.txt` and `reader.txt`, then the tags in the files (album, artist as author, composer as narrator, genre, description, series, ASIN), then the folder name. After that Platea looks the book up in the public Audible catalog of the library's country, by ASIN when it has one or by title, author and length. Uncertain matches go to "To review". The lookup can be turned off in Settings › Metadata.
+
+Covers come from an image in the book folder (`cover.jpg`, `folder.jpg`, `<book>.jpg`…), then from Audible, then from the picture embedded in the file.
+
+## Live TV
+
+Platea shows live TV but provides no channels: you bring your own sources. Add them in Administration › Live TV.
+
+- Dispatcharr (recommended). Platea reads its M3U and XMLTV outputs, so channel groups, logos, guide matching and fallback streams stay in Dispatcharr. With an API key from Dispatcharr (Settings › Users) Platea can also schedule recordings and series. Use an address the Platea server can reach, like `http://dispatcharr:9191` on the same Docker network.
+- M3U playlist + XMLTV guide, from a provider, Threadfin or xTeVe. Gzipped guides work.
+- HDHomeRun tuner (channels from `lineup.json`) with an XMLTV guide.
+- Xtream Codes: server, username and password.
+
+How it plays:
+
+- In the browser, a channel becomes live HLS: video and audio are copied when the browser can play them, only the audio is converted for AC3 or MP2, and MPEG-2 or interlaced channels are converted to H.264. There is one FFmpeg per channel no matter how many people watch it, so it uses one connection to the provider. It stops 30 seconds after the last viewer leaves.
+- Infuse, Swiftfin and the Android app get the MPEG-TS stream as it is, always through the Platea server.
+- Sessions show up in the dashboard and count toward each user's stream limit. You can set the provider's stream limit on the source.
+- Each user can be allowed to watch live TV, limited to some channel groups, and allowed to schedule recordings.
+
+Recordings are made by Dispatcharr. To watch them in Platea, mount Dispatcharr's `/data/recordings` folder in the Platea server too, set that path on the source, and add it as a library.
+
 ## Languages
 
 The web app is available in Italian and English. Translations live in `WebApp/src/i18n/`, one file per language, with keys checked by TypeScript. Adding a language means adding a file and registering it in `locales.ts`.
@@ -319,6 +383,10 @@ cp .env.example .env
 docker compose up -d --build                  # server on :8096, web app on :8080
 scripts/cargo.sh test                         # server tests
 scripts/nodes-test/run.sh                     # end-to-end test: server and two nodes in containers
+scripts/gradle.sh assembleDebug               # Android app (JDK and Android SDK in a container)
+(cd Android && ./gradlew assembleDebug)       # or with a local Android SDK and JDK 17 or 21
+python3 scripts/android-test/contract.py --work /tmp/at --keep   # test server + API responses for the app tests
+scripts/gradle.sh testDebugUnitTest -PplateaServer=http://127.0.0.1:18196   # app tests and screenshots
 docker run --rm -v "$PWD/WebApp:/app" -w /app node:22-alpine npm run typecheck
 ```
 
@@ -328,6 +396,7 @@ Server/       Rust workspace
   crates/platea-playback   direct play, remux or transcode decision
   crates/platea-server     the server binary
 WebApp/       React, Vite, TypeScript, TanStack Query, hls.js
+Android/      Kotlin, Jetpack Compose, Media3 (ExoPlayer): phones, tablets, Android TV, Fire TV
 scripts/      cargo in Docker, schema and API client generation, test tools
 docs/         project plan and brand identity (Italian)
 ```
@@ -354,6 +423,8 @@ Platea builds on, or works with, these projects. Their names belong to their own
 | [Infuse](https://firecore.com/infuse) | Video player by Firecore for Apple devices | Proprietary (Firecore, LLC) |
 | [Findroid](https://github.com/jarnedemeulemeester/findroid) | Jellyfin app for Android | [GPL-3.0](https://github.com/jarnedemeulemeester/findroid/blob/main/LICENSE) |
 | [Jellyfin for Android TV](https://github.com/jellyfin/jellyfin-androidtv) | Jellyfin app for Android TV and Fire TV | [GPL-2.0](https://github.com/jellyfin/jellyfin-androidtv/blob/master/LICENSE) |
+| [Geist](https://vercel.com/font) | Typeface of the web app and the Android app, included in the APK | [SIL OFL 1.1](https://github.com/vercel/geist-font/blob/main/OFL.txt) |
+| [AndroidX Media3 (ExoPlayer)](https://github.com/androidx/media), [Jetpack Compose](https://developer.android.com/compose), [OkHttp](https://github.com/square/okhttp), [Coil](https://github.com/coil-kt/coil) | Player and libraries of the Android app | [Apache-2.0](https://github.com/androidx/media/blob/release/LICENSE) |
 | [The Movie Database (TMDB)](https://www.themoviedb.org) | Metadata and images. This product uses the TMDB API but is not endorsed or certified by TMDB. The attribution with the TMDB logo is on the About page of the web app. | [API terms](https://www.themoviedb.org/api-terms-of-use) |
 | [rclone](https://rclone.org) | Mounting cloud storage, and the remote control used by scans | [MIT](https://github.com/rclone/rclone/blob/master/COPYING) |
 | [Kodi](https://kodi.tv), [Plex](https://www.plex.tv) | The `.nfo` and `.plexmatch` file formats | |

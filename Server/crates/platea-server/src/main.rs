@@ -6,6 +6,7 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod api;
+mod audiobook;
 mod auth;
 mod backup;
 mod boot;
@@ -15,6 +16,7 @@ mod error;
 mod events;
 mod ids;
 mod jobs;
+mod livetv;
 mod logs;
 mod maintenance;
 mod metadata;
@@ -158,6 +160,7 @@ async fn run(boot: boot::BootConfig) -> anyhow::Result<()> {
         jobs: jobs::JobQueue::new(),
         ffmpeg,
         sessions: Default::default(),
+        live: Default::default(),
         nodes: Default::default(),
         metrics: Default::default(),
         server_id,
@@ -166,6 +169,7 @@ async fn run(boot: boot::BootConfig) -> anyhow::Result<()> {
         image_resizes: Semaphore::new(std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4)),
         extractions: Semaphore::new(2),
         started_at: util::now_ms(),
+        branding: api::branding::Branding::load(&boot.data_dir).await,
     });
 
     // Primo avvio: codice nei log, chiesto dalla procedura guidata.
@@ -190,6 +194,7 @@ async fn run(boot: boot::BootConfig) -> anyhow::Result<()> {
     tokio::spawn(jobs::run_scheduler(state.clone()));
     state.nodes.reload(&state.db).await?;
     tokio::spawn(sessions::run_maintenance(state.clone()));
+    tokio::spawn(livetv::stream::run_maintenance(state.clone()));
     tokio::spawn(nodes::run_health(state.clone()));
     tokio::spawn(metrics::run(state.clone()));
     tokio::spawn(watch::run(state.clone()));

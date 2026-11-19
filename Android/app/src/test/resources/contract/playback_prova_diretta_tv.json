@@ -1,0 +1,32 @@
+{
+ "session_id": "32f6a2bd43c5ffb2d99f6fff",
+ "stream_token": "<token>",
+ "method": "direct_play",
+ "reasons": [],
+ "chain": "MP4 · H.264 · AAC 1.0",
+ "stream_url": "/api/v1/stream/32f6a2bd43c5ffb2d99f6fff?t=x",
+ "hls_url": null,
+ "file_id": "252888e3c11fd94a",
+ "duration_ms": 40000,
+ "start_ms": 0,
+ "part_offset_ms": null,
+ "book_duration_ms": null,
+ "audio_index": 1,
+ "subtitle": {
+  "delivery": "none"
+ },
+ "subtitle_default": null,
+ "audio_tracks": [
+  {
+   "index": 1,
+   "codec": "aac",
+   "channels": 1,
+   "language": null,
+   "default": true
+  }
+ ],
+ "subtitles": [],
+ "trickplay": null,
+ "max_bitrate": null,
+ "container": "mp4"
+}

@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, Bookmark, Layers, PanelLeftClose, PanelLeftOpen, ArrowLeft, ArrowUp, Network } from "lucide-react";
+import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, ListVideo, Layers, PanelLeftClose, PanelLeftOpen, ArrowLeft, ArrowUp, Network, Radio } from "lucide-react";
 import { Logo, Mark, useServerName } from "./Logo";
 import { api, mediaUrl } from "../api/client";
 import type { Library, Page } from "../api/types";
 import { useSession } from "../session";
 import { useT } from "../i18n";
+import { AudioBar } from "../audio/AudioBar";
+import { useLiveStatus } from "../pages/LiveTV";
 
 export function useLibraries() {
   return useQuery({ queryKey: ["libraries"], queryFn: () => api<Page<Library>>("/api/v1/libraries").then((r) => r.items), staleTime: 60_000 });
@@ -30,6 +32,7 @@ const ADMIN_LINKS = [
   { to: "/admin/jobs", icon: ListChecks, label: "admin.jobs.title" },
   { to: "/admin/transcode", icon: Cpu, label: "admin.transcode.title" },
   { to: "/admin/nodes", icon: Network, label: "admin.nodes.title" },
+  { to: "/admin/livetv", icon: Radio, label: "admin.livetv.title" },
   { to: "/admin/settings", icon: Settings, label: "admin.settings.title" },
   { to: "/admin/activity", icon: ScrollText, label: "admin.activity.title" },
   { to: "/admin/logs", icon: Terminal, label: "admin.logs.title" },
@@ -98,6 +101,7 @@ export function Layout() {
   const { pathname } = useLocation();
   const inAdmin = pathname.startsWith("/admin");
   const isHome = pathname === "/";
+  const { data: tv } = useLiveStatus();
   const serverName = useServerName();
   const [collapsed, toggleCollapsed] = useCollapsed();
   const link = ({ isActive }: { isActive: boolean }) => `nav__item${isActive ? " active" : ""}`;
@@ -118,7 +122,8 @@ export function Layout() {
           <nav className="nav" aria-label={t("nav.main")}>
             <NavLink to="/" end className={link} {...tip(t("nav.home"))}><Home /><span className="nav__label">{t("nav.home")}</span></NavLink>
             {(!isHome || collapsed) && <NavLink to="/search" className={link} {...tip(t("nav.search"))}><Search /><span className="nav__label">{t("nav.search")}</span></NavLink>}
-            <NavLink to="/my-list" className={link} {...tip(t("nav.myList"))}><Bookmark /><span className="nav__label">{t("nav.myList")}</span></NavLink>
+            {tv?.enabled && <NavLink to="/tv" className={link} {...tip(t("nav.tv"))}><Radio /><span className="nav__label">{t("nav.tv")}</span></NavLink>}
+            <NavLink to="/playlists" className={link} {...tip(t("nav.playlists"))}><ListVideo /><span className="nav__label">{t("nav.playlists")}</span></NavLink>
           </nav>
           <nav className="nav__group sidebar__libraries" aria-label={t("nav.libraries")}>
             <Link to="/libraries" className="sidebar__group-title" {...tip(t("nav.libraries"))}><LibraryIcon /><span className="nav__label">{t("nav.libraries")}</span></Link>
@@ -160,11 +165,12 @@ export function Layout() {
           <Outlet />
         </main>
         <BackToTop />
+        <AudioBar />
         <nav className="tabbar" aria-label={t("nav.main")}>
           <NavLink to="/" end><Home />{t("nav.home")}</NavLink>
           <NavLink to="/search"><Search />{t("nav.search")}</NavLink>
           <NavLink to="/libraries"><LibraryIcon />{t("nav.libraries")}</NavLink>
-          <NavLink to="/my-list"><Bookmark />{t("nav.myList")}</NavLink>
+          <NavLink to="/playlists"><ListVideo />{t("nav.playlists")}</NavLink>
         </nav>
       </div>
     </div>

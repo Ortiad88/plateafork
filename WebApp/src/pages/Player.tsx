@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type Hls from "hls.js";
-import { ArrowLeft, Play, Pause, RotateCcw, RotateCw, Maximize, Minimize, Volume2, VolumeX, Captions, Settings2, Info, SkipForward, ListOrdered, Cast, Airplay, Check, AudioLines } from "lucide-react";
+import { ArrowLeft, Play, Pause, RotateCcw, RotateCw, Maximize, Minimize, Volume2, VolumeX, Captions, Settings2, Info, SkipForward, ListOrdered, Cast, Airplay } from "lucide-react";
 import { api, ApiError, getToken, imageUrl, mediaUrl, serverUrl } from "../api/client";
 import { castContext, castLoad, castProfile, loadCast } from "../lib/cast";
 import type { ItemDetail, Item, PlaybackInfo, PlaylistDetail, Trickplay } from "../api/types";
@@ -23,7 +23,7 @@ function readQuality(): number | null {
   return null;
 }
 
-type Panel = null | "audio" | "subs" | "settings" | "info" | "chapters";
+type Panel = null | "subs" | "settings" | "info" | "chapters";
 interface Chapter { start_ms: number; title: string | null }
 
 /** Errore del player nel log del server: aiuta a capire perché un browser rifiuta un flusso. */
@@ -41,7 +41,6 @@ export default function Player() {
   const [search] = useSearchParams();
   const nav = useNavigate();
   const { t, clock, bitrate, locale } = useI18n();
-  const languageNames = useMemo(() => new Intl.DisplayNames([locale], { type: "language" }), [locale]);
   const { me } = useSession();
   const prefs = { ...DEFAULT_PREFS, ...me?.preferences };
   const back = prefs.skip_back_seconds;
@@ -71,7 +70,6 @@ export default function Player() {
   const [time, setTime] = useState(0);
   const [buffered, setBuffered] = useState(0);
   const [muted, setMuted] = useState(false);
-  const [volume, setVolume] = useState(1);
   // Casting: AirPlay (Safari) e Google Cast (Chrome). Durante il casting i comandi guidano il televisore.
   const [airplay, setAirplay] = useState(false);
   const [castReady, setCastReady] = useState(false);
@@ -82,8 +80,6 @@ export default function Player() {
   const remoteRef = useRef<{ player: any; controller: any } | null>(null);
   const [visible, setVisible] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
-  const panelOpen = useRef(false);
-  useEffect(() => { panelOpen.current = panel !== null; }, [panel]);
   const [fullscreen, setFullscreen] = useState(false);
   const [subIndex, setSubIndex] = useState<number | null>(null);
   const [quality, setQuality] = useState<number | null>(readQuality);
@@ -203,18 +199,17 @@ export default function Player() {
     video.play().catch(() => setPlaying(false));
   }, [t]);
 
-  const start = useCallback(async (opts: { startMs: number; audioIndex?: number | null; subtitleIndex?: number | null; quality?: number | null; force?: boolean }) => {
+  const start = useCallback(async (opts: { startMs: number; audioIndex?: number | null; subtitleIndex?: number | null; force?: boolean }) => {
     setError(null);
     setErrorDetail(null);
     stopSession(videoRef.current ? videoRef.current.currentTime * 1000 : undefined);
-    const requestedQuality = opts.quality === undefined ? quality : opts.quality;
     try {
       const p = await api<PlaybackInfo>("/api/v1/playback/info", {
         body: {
           item_id: id,
           file_id: search.get("file") ?? undefined,
-          profile: buildProfile(requestedQuality || null),
-          explicit_quality: requestedQuality !== null,
+          profile: buildProfile(quality || null),
+          explicit_quality: quality !== null,
           audio_index: opts.audioIndex ?? undefined,
           subtitle_index: opts.subtitleIndex ?? undefined,
           start_ms: Math.round(opts.startMs),
@@ -228,11 +223,11 @@ export default function Player() {
       playedRef.current = null;
       fallbackRef.current = opts.force || p.method === "transcode" ? null : () => {
         triedFallback.current = true;
-        start({ startMs: playedRef.current != null ? playedRef.current * 1000 : opts.startMs, audioIndex: p.audio_index, subtitleIndex: opts.subtitleIndex, quality: requestedQuality, force: true });
+        start({ startMs: playedRef.current != null ? playedRef.current * 1000 : opts.startMs, audioIndex: p.audio_index, subtitleIndex: opts.subtitleIndex, force: true });
       };
       reopenRef.current = () => {
         const v = videoRef.current;
-        start({ startMs: v && v.currentTime > 0 ? v.currentTime * 1000 : opts.startMs, audioIndex: p.audio_index, subtitleIndex: opts.subtitleIndex, quality: requestedQuality, force: opts.force });
+        start({ startMs: v && v.currentTime > 0 ? v.currentTime * 1000 : opts.startMs, audioIndex: p.audio_index, subtitleIndex: opts.subtitleIndex, force: opts.force });
       };
       // Primo avvio: sottotitolo scelto dal server secondo le preferenze dell'utente.
       if (opts.subtitleIndex === undefined && opts.audioIndex === undefined && p.subtitle_default != null) setSubIndex(p.subtitle_default);
@@ -396,7 +391,7 @@ export default function Player() {
   const poke = useCallback(() => {
     setVisible(true);
     window.clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(() => { if (videoRef.current && !videoRef.current.paused && !panelOpen.current) setVisible(false); }, 3000);
+    hideTimer.current = window.setTimeout(() => { if (videoRef.current && !videoRef.current.paused) { setVisible(false); setPanel(null); } }, 3000);
   }, []);
 
   const seekTo = useCallback((sec: number) => {
@@ -489,13 +484,7 @@ export default function Player() {
     v?.addEventListener("webkitbeginfullscreen", onBegin);
     v?.addEventListener("webkitendfullscreen", onEnd);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && panel) {
-        setPanel(null);
-        poke();
-        return;
-      }
-      const target = e.target as HTMLElement;
-      if (e.defaultPrevented || target?.closest("input, select, textarea") || (e.key === " " && target?.closest("button, a"))) return;
+      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
       if (e.key === " " || e.key === "k") { e.preventDefault(); togglePlay(); }
       else if (e.key === "ArrowLeft" || e.key === "j") skip(-back);
       else if (e.key === "ArrowRight" || e.key === "l") skip(fwd);
@@ -512,7 +501,7 @@ export default function Player() {
       v?.removeEventListener("webkitendfullscreen", onEnd);
       window.removeEventListener("keydown", onKey);
     };
-  }, [nav, poke, skip, toggleFs, togglePlay, panel, back, fwd]);
+  }, [nav, poke, skip, toggleFs, togglePlay]);
 
   // Doppio tocco a sinistra o a destra per saltare; tocco singolo mostra o nasconde i controlli.
   const lastTap = useRef<{ t: number; x: number } | null>(null);
@@ -599,20 +588,6 @@ export default function Player() {
   const reason = info?.reasons[0];
   const title = item?.kind === "episode" ? item.series_title : item?.title;
   const subtitleLine = item?.kind === "episode" ? `S${item.parent_index_number} · E${item.index_number} · ${item.title}` : item?.year ? String(item.year) : "";
-  const showPanel = (next: NonNullable<Panel>) => {
-    setPanel(panel === next ? null : next);
-    poke();
-  };
-  const changeQuality = (value: number | null) => {
-    setQuality(value);
-    setPanel(null);
-    if (quality === value) return;
-    start({ startMs: (videoRef.current?.currentTime ?? 0) * 1000, audioIndex: info?.audio_index, subtitleIndex: subIndex, quality: value });
-  };
-  const audioLabel = (code: string | null, index: number) => {
-    if (!code) return `#${index}`;
-    return /^[a-z]{2,3}$/i.test(code) ? languageNames.of(code) ?? code.toUpperCase() : code;
-  };
 
   return (
     <div className={`player player--sub-${prefs.subtitle_size}${prefs.subtitle_background ? " player--sub-bg" : ""}`} onPointerMove={(e) => e.pointerType === "mouse" && poke()}>
@@ -624,10 +599,6 @@ export default function Player() {
         crossOrigin={serverUrl() ? "anonymous" : undefined}
         onPlay={() => { setPlaying(true); poke(); }}
         onPause={() => { setPlaying(false); setVisible(true); }}
-        onVolumeChange={(event) => {
-          setVolume(event.currentTarget.volume);
-          setMuted(event.currentTarget.muted);
-        }}
         onTimeUpdate={(e) => {
           const v = e.currentTarget;
           setTime(v.currentTime);
@@ -647,73 +618,55 @@ export default function Player() {
           {info && <MethodBadge method={info.method} reason={reason} />}
         </div>
 
+        {!error && <div className="player__center" onPointerUp={onSurfacePointer}>
+          <button className="player__btn player__btn--big player__hide-sm" onClick={() => skip(-back)} aria-label={t("player.backN", { s: back })}><RotateCcw /></button>
+          <button className="pl-btn pl-btn--play" style={{ width: 72, height: 72 }} onClick={togglePlay} aria-label={playing ? t("player.pause") : t("player.play")}>
+            {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+          </button>
+          <button className="player__btn player__btn--big player__hide-sm" onClick={() => skip(fwd)} aria-label={t("player.forwardN", { s: fwd })}><RotateCw /></button>
+        </div>}
+
         <div className="player__bottom">
-          <div className="player__timeline">
-            <span className="player__time">{clock(shown * 1000)}</span>
-            <div
-              className="player__bar"
-              ref={barRef}
-              onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragging(posFromEvent(e.clientX)); poke(); }}
-              onPointerMove={(e) => { if (dragging !== null) setDragging(posFromEvent(e.clientX)); else if (e.pointerType === "mouse") setHoverPos(posFromEvent(e.clientX)); }}
-              onPointerLeave={() => setHoverPos(null)}
-              onPointerUp={(e) => { if (dragging !== null) { seekTo(posFromEvent(e.clientX)); setDragging(null); } }}
-              onPointerCancel={() => setDragging(null)}
-              onKeyDown={(event) => {
-                const key = event.key;
-                if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
-                event.preventDefault();
-                if (key === "Home" || key === "End") seekTo(key === "Home" ? 0 : duration);
-                else skip(key === "ArrowLeft" ? -back : fwd);
-                poke();
-              }}
-              role="slider"
-              aria-label={t("player.position")}
-              aria-valuemin={0}
-              aria-valuemax={Math.round(duration)}
-              aria-valuenow={Math.round(shown)}
-              tabIndex={0}
-            >
-              <div className="player__track">
-                <div className="player__buffer" style={{ width: `${duration ? (buffered / duration) * 100 : 0}%` }} />
-                <div className="player__progress" style={{ width: `${duration ? (shown / duration) * 100 : 0}%` }} />
-                {duration > 0 && chapters && chapters.length > 1 && chapters.slice(1).map((c) => (
-                  <span key={c.start_ms} className="player__chapter" style={{ left: `${(c.start_ms / 1000 / duration) * 100}%` }} />
-                ))}
-              </div>
-              <div className="player__thumb" style={{ left: `${duration ? (shown / duration) * 100 : 0}%` }} />
-              {info?.trickplay && duration > 0 && (dragging ?? hoverPos) !== null && (
-                <TrickplayPreview tp={info.trickplay} sec={(dragging ?? hoverPos)!} duration={duration} />
-              )}
+          <div
+            className="player__bar"
+            ref={barRef}
+            onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragging(posFromEvent(e.clientX)); poke(); }}
+            onPointerMove={(e) => { if (dragging !== null) setDragging(posFromEvent(e.clientX)); else if (e.pointerType === "mouse") setHoverPos(posFromEvent(e.clientX)); }}
+            onPointerLeave={() => setHoverPos(null)}
+            onPointerUp={(e) => { if (dragging !== null) { seekTo(posFromEvent(e.clientX)); setDragging(null); } }}
+            role="slider"
+            aria-label={t("player.position")}
+            aria-valuemin={0}
+            aria-valuemax={Math.round(duration)}
+            aria-valuenow={Math.round(shown)}
+            tabIndex={0}
+          >
+            <div className="player__track">
+              <div className="player__buffer" style={{ width: `${duration ? (buffered / duration) * 100 : 0}%` }} />
+              <div className="player__progress" style={{ width: `${duration ? (shown / duration) * 100 : 0}%` }} />
+              {duration > 0 && chapters && chapters.length > 1 && chapters.slice(1).map((c) => (
+                <span key={c.start_ms} className="player__chapter" style={{ left: `${(c.start_ms / 1000 / duration) * 100}%` }} />
+              ))}
             </div>
-            <span className="player__time">{clock(duration * 1000)}</span>
+            <div className="player__thumb" style={{ left: `${duration ? (shown / duration) * 100 : 0}%` }} />
+            {info?.trickplay && duration > 0 && (dragging ?? hoverPos) !== null && (
+              <TrickplayPreview tp={info.trickplay} sec={(dragging ?? hoverPos)!} duration={duration} />
+            )}
           </div>
           <div className="player__controls">
-            {!error && <div className="player__transport">
-              <button className="player__btn player__btn--play" onClick={togglePlay} aria-label={playing ? t("player.pause") : t("player.play")}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</button>
-              <button className="player__btn player__btn--skip" onClick={() => skip(-back)} aria-label={t("player.backN", { s: back })}><RotateCcw /></button>
-              <button className="player__btn player__btn--skip" onClick={() => skip(fwd)} aria-label={t("player.forwardN", { s: fwd })}><RotateCw /></button>
-              <button className="player__btn player__btn--mute" onClick={() => { const v = videoRef.current; if (v) v.muted = !v.muted; }} aria-label={muted ? t("player.unmute") : t("player.mute")}>{muted ? <VolumeX /> : <Volume2 />}</button>
-              {!casting && <input className="player__volume" type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume} aria-label={t("player.volume")} onChange={(event) => {
-                const video = videoRef.current;
-                if (!video) return;
-                video.muted = false;
-                video.volume = Number(event.currentTarget.value);
-              }} />}
-            </div>}
+            <span className="player__time">{clock(shown * 1000)} / {clock(duration * 1000)}</span>
             <span className="spacer" />
-            <div className="player__options">
-              {(item?.kind === "episode" || playlistId) && <button className="player__btn" onClick={goNext} aria-label={t("player.next")}><SkipForward /></button>}
-              {chapters && chapters.length > 1 && <button className="player__btn" onClick={() => setPanel(panel === "chapters" ? null : "chapters")} aria-label={t("player.chapters")}><ListOrdered /></button>}
-              {info && info.audio_tracks.length > 0 && <button className="player__btn player__btn--option" onClick={() => showPanel("audio")} aria-expanded={panel === "audio"} aria-controls={panel === "audio" ? "player-audio" : undefined} aria-label={t("item.audio")}><AudioLines /><span>{t("item.audio")}</span></button>}
-              {info && <button className="player__btn player__btn--option" onClick={() => showPanel("subs")} aria-expanded={panel === "subs"} aria-controls={panel === "subs" ? "player-subtitles" : undefined} aria-label={t("item.subtitles")}><Captions /><span>{t("item.subtitles")}</span></button>}
-              <button className="player__btn player__btn--option" onClick={() => showPanel("settings")} aria-expanded={panel === "settings"} aria-controls={panel === "settings" ? "player-quality" : undefined} aria-label={t("player.quality")}><Settings2 /><span>{t("player.quality")}</span></button>
-              <button className="player__btn" onClick={() => showPanel("info")} aria-label={t("player.info")}><Info /></button>
-              {airplay && <button className="player__btn" onClick={showAirplay} aria-label={t("player.airplay")} title={t("player.airplay")}><Airplay /></button>}
-              {(castReady || casting) && (
-                <button className={`player__btn${casting ? " is-active" : ""}`} onClick={() => castContext()?.requestSession().catch(() => undefined)} aria-label={t("player.cast")} title={t("player.cast")}><Cast /></button>
-              )}
-              <button className="player__btn" onClick={toggleFs} aria-label={t("player.fullscreen")}>{fullscreen ? <Minimize /> : <Maximize />}</button>
-            </div>
+            <button className="player__btn" onClick={() => { const v = videoRef.current; if (v) { v.muted = !v.muted; setMuted(v.muted); } }} aria-label={muted ? t("player.unmute") : t("player.mute")}>{muted ? <VolumeX /> : <Volume2 />}</button>
+            {(item?.kind === "episode" || playlistId) && <button className="player__btn" onClick={goNext} aria-label={t("player.next")}><SkipForward /></button>}
+            {chapters && chapters.length > 1 && <button className="player__btn" onClick={() => setPanel(panel === "chapters" ? null : "chapters")} aria-label={t("player.chapters")}><ListOrdered /></button>}
+            <button className="player__btn" onClick={() => setPanel(panel === "subs" ? null : "subs")} aria-label={t("player.subtitlesAudio")}><Captions /></button>
+            <button className="player__btn" onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label={t("player.quality")}><Settings2 /></button>
+            <button className="player__btn" onClick={() => setPanel(panel === "info" ? null : "info")} aria-label={t("player.info")}><Info /></button>
+            {airplay && <button className="player__btn" onClick={showAirplay} aria-label={t("player.airplay")} title={t("player.airplay")}><Airplay /></button>}
+            {(castReady || casting) && (
+              <button className={`player__btn${casting ? " is-active" : ""}`} onClick={() => castContext()?.requestSession().catch(() => undefined)} aria-label={t("player.cast")} title={t("player.cast")}><Cast /></button>
+            )}
+            <button className="player__btn" onClick={toggleFs} aria-label={t("player.fullscreen")}>{fullscreen ? <Minimize /> : <Maximize />}</button>
           </div>
         </div>
       </div>
@@ -748,14 +701,13 @@ export default function Player() {
       )}
 
       {panel === "subs" && info && (
-        <div className="player__panel" id="player-subtitles">
+        <div className="player__panel">
           <h4>{t("item.subtitles")}</h4>
-          <button className={subIndex === null ? "active" : ""} aria-pressed={subIndex === null} onClick={() => { setSubIndex(null); rememberTracks(info.audio_index, null); }}>{t("player.off")}</button>
+          <button className={subIndex === null ? "active" : ""} onClick={() => { setSubIndex(null); rememberTracks(info.audio_index, null); }}>{t("player.off")}</button>
           {info.subtitles.map((s) => (
             <button
               key={s.index}
               className={subIndex === s.index ? "active" : ""}
-              aria-pressed={subIndex === s.index}
               onClick={() => {
                 setSubIndex(s.index);
                 rememberTracks(info.audio_index, s.index);
@@ -767,34 +719,37 @@ export default function Player() {
               <span className="t-mono-sm" style={{ color: "#808893" }}>{s.codec.replace("hdmv_pgs_subtitle", "pgs").toUpperCase()}{s.forced ? ` · ${t("item.forced")}` : ""}</span>
             </button>
           ))}
-        </div>
-      )}
-
-      {panel === "audio" && info && (
-        <div className="player__panel" id="player-audio">
-          <h4>{t("item.audio")}</h4>
-          {info.audio_tracks.map((track) => (
-            <button key={track.index} className={info.audio_index === track.index ? "active" : ""} aria-pressed={info.audio_index === track.index} onClick={() => {
-              setPanel(null);
-              if (info.audio_index === track.index) return;
-              rememberTracks(track.index, subIndex);
-              start({ startMs: (videoRef.current?.currentTime ?? 0) * 1000, audioIndex: track.index, subtitleIndex: subIndex });
-            }}>
-              <span>{audioLabel(track.language, track.index)} · {track.channels > 2 ? `${track.channels - 1}.1` : `${track.channels}.0`}</span>
-              {info.audio_index === track.index ? <Check size={18} /> : <span className="t-mono-sm">{track.codec.toUpperCase()}</span>}
-            </button>
-          ))}
+          {info.audio_tracks.length > 1 && (
+            <>
+              <h4>{t("item.audio")}</h4>
+              {info.audio_tracks.map((a) => (
+                <button key={a.index} className={info.audio_index === a.index ? "active" : ""} onClick={() => { rememberTracks(a.index, subIndex); start({ startMs: (videoRef.current?.currentTime ?? 0) * 1000, audioIndex: a.index }); }}>
+                  <span>{a.language?.toUpperCase() ?? `#${a.index}`}</span>
+                  <span className="t-mono-sm" style={{ color: "#808893" }}>{a.codec.toUpperCase()} {a.channels > 2 ? `${a.channels - 1}.1` : `${a.channels}.0`}</span>
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
 
       {panel === "settings" && (
-        <div className="player__panel" id="player-quality">
+        <div className="player__panel">
           <h4>{t("player.quality")}</h4>
-          <button className={quality === null ? "active" : ""} aria-pressed={quality === null} onClick={() => changeQuality(null)}>
+          <button className={quality === null ? "active" : ""} onClick={() => {
+            setQuality(null);
+            setPanel(null);
+            window.setTimeout(() => start({ startMs: (videoRef.current?.currentTime ?? 0) * 1000, audioIndex: info?.audio_index }), 0);
+          }}>
             <span>{t("player.qualityAuto")}{quality === null && info ? ` · ${info.max_bitrate ? bitrate(info.max_bitrate) : t("player.original")}` : ""}</span>
           </button>
           {QUALITIES.map((q) => (
-            <button key={q} className={quality === q ? "active" : ""} aria-pressed={quality === q} onClick={() => changeQuality(q)}>
+            <button key={q} className={quality === q ? "active" : ""} onClick={() => {
+              setQuality(q);
+              setPanel(null);
+              // La nuova qualità richiede una nuova decisione dal punto corrente.
+              window.setTimeout(() => start({ startMs: (videoRef.current?.currentTime ?? 0) * 1000, audioIndex: info?.audio_index }), 0);
+            }}>
               <span>{q === 0 ? t("player.original") : bitrate(q)}</span>
             </button>
           ))}

@@ -12,7 +12,7 @@ function LibraryDialog({ lib, onClose }: { lib: Library | null; onClose: () => v
   const { t } = useI18n();
   const qc = useQueryClient();
   const [name, setName] = useState(lib?.name ?? "");
-  const [kind, setKind] = useState<"movies" | "shows">(lib?.kind ?? "movies");
+  const [kind, setKind] = useState<"movies" | "shows" | "audiobooks">(lib?.kind ?? "movies");
   const [paths, setPaths] = useState<string[]>(lib?.paths ?? []);
   const [browse, setBrowse] = useState("");
   const [profile, setProfile] = useState(lib?.scan_profile ?? "local");
@@ -56,9 +56,13 @@ function LibraryDialog({ lib, onClose }: { lib: Library | null; onClose: () => v
       {error && <Alert tone="danger">{error}</Alert>}
       <div className="form-grid">
         <TextField label={t("library.name")} value={name} onChange={(e) => setName(e.target.value)} />
-        <SelectField label={t("library.kind")} value={kind} onChange={(v) => setKind(v as "movies" | "shows")} options={[{ value: "movies", label: t("library.movies") }, { value: "shows", label: t("library.shows") }]} />
+        <SelectField label={t("library.kind")} value={kind} onChange={(v) => setKind(v as "movies" | "shows" | "audiobooks")}
+          options={(lib && lib.kind !== "audiobooks" ? [{ value: "movies", label: t("library.movies") }, { value: "shows", label: t("library.shows") }]
+            : lib ? [{ value: "audiobooks", label: t("library.audiobooks") }]
+            : [{ value: "movies", label: t("library.movies") }, { value: "shows", label: t("library.shows") }, { value: "audiobooks", label: t("library.audiobooks") }])} />
       </div>
       {lib && kind !== lib.kind && <Alert tone="warning">{t("library.kindChange")}</Alert>}
+      {kind === "audiobooks" && !lib && <div className="t-small subtle">{t("library.audiobooksHint")}</div>}
       <div className="stack" style={{ gap: 6 }}>
         <span className="pl-field__label">{t("admin.libraries.folders")}</span>
         {paths.map((p) => <div className="row" key={p}><span className="t-mono spacer">{p}</span><button className="icon-btn" onClick={() => setPaths(paths.filter((x) => x !== p))} aria-label={t("common.remove")}><X /></button></div>)}
@@ -175,7 +179,7 @@ export default function Libraries() {
         </section>
       )}
       {selected && <Dialog title={selected.name} onClose={() => setActions(null)}>
-        <span className="t-small subtle">{t(selected.kind === "movies" ? "library.countMovies" : "library.countShows", { count: selected.item_count })} · {t("admin.libraries.files", { count: selected.file_count ?? 0 })}</span>
+        <span className="t-small subtle">{t(selected.kind === "movies" ? "library.countMovies" : selected.kind === "audiobooks" ? "library.countAudiobooks" : "library.countShows", { count: selected.item_count })} · {t("admin.libraries.files", { count: selected.file_count ?? 0 })}</span>
         <div className="t-mono admin-library__paths">{selected.paths?.join(" · ")}</div>
         {selected.trickplay && <span className="t-small muted">{t("admin.libraries.trickplayDone", { done: selected.trickplay_done ?? 0, total: selected.file_count ?? 0 })}</span>}
         {selected.scan_interval_minutes ? <span className="t-small muted">{t("admin.libraries.every", { min: num(selected.scan_interval_minutes) })}</span> : null}
