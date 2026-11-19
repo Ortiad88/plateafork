@@ -4,9 +4,9 @@ Questo file è la memoria del progetto tra una sessione e l'altra. Va aggiornato
 Se la sessione si interrompe, alla ripresa ("continua") si riparte da qui: leggere **Dove sono arrivato** e **Prossimi passi**.
 Le note sull'installazione dell'utente (mount, porte, librerie) stanno in `PROGRESS.local.md`, non versionato: leggerlo insieme a questo.
 
-## Fork — integrazione 0.1.14 del 19 novembre 2026
+## Fork — integrazione upstream (0.1.14 il 19/11, 0.1.17 il 19/11/2026)
 
-- Integrato upstream fino al commit 2d6e562. Server, autenticazione, streaming, app Android e script allineati al progetto originale.
+- Integrato upstream fino al commit aa598fa (0.1.17). Il fork differisce da upstream solo per la WebApp (grafica). Server, autenticazione, streaming, app Android e script allineati al progetto originale.
 - Conservato il tema blu-viola e il layout del fork. Audiolibri e Live TV usano le funzioni upstream.
 - Conservata la regola Git per i fine riga LF delle migrazioni SQLite.
 
@@ -482,6 +482,30 @@ Aggiornati il 15/11/2026. Stato dell'installazione dell'utente: in `PROGRESS.loc
 - Nessuno in sospeso dai punti 1–4.
 
 ## Registro
+
+- 2026-11-19 — **0.1.17**: dopo il riavvio per l'aggiornamento un film già aperto si fermava con "Riproduzione non
+  riuscita" (hls.js: mediaSourceRequiresReset): la sessione era persa e i segmenti rispondevano 401, che il player
+  non sa recuperare. Ora un token di riproduzione sconosciuto risponde 410 (come una sessione chiusa) e il player la
+  riapre da solo dalla posizione corrente; anche l'HLS nativo di Safari riapre dopo un errore a riproduzione partita.
+
+- 2026-11-19 — **0.1.16**: audiolibri .m4b interrotti dopo 2–3 s in Chrome su macOS (produzione; non riprodotto
+  qui né con Chrome su Linux né con la rete rallentata). Nei log: richieste a pezzi riconvalidate da Chrome con
+  If-None-Match e risposte 304, poi errore dell'elemento audio e tre riaperture. Correzioni: niente 304 alle
+  richieste con Range (si mandano sempre i byte); il player audio manda il motivo dell'errore al log del server
+  (`client-error`, codice e messaggio del browser) e dopo un errore in diretta riapre con la transcodifica (prima
+  ripeteva la diretta); un errore già all'apertura non lascia più il player fermo senza messaggio. La transcodifica
+  forzata di un file solo audio ricodifica l'audio in AAC (prima trattava la copertina come video: "H.264 1080p").
+  Provato con Chrome vero (Playwright) su un server di prova: flusso diretto bloccato → transcodifica dalla stessa
+  posizione, motivo nel log; senza errori resta in diretta. Aggiornato il server di produzione alla 0.1.15.
+
+- 2026-11-19 — **0.1.15**: un film da mount cloud restava nero nel player web (Safari, HLS nativo). Causa: il
+  sottotitolo interno si estraeva in parallelo al video leggendo tutto il file (5,5 GB) e gli toglieva la banda;
+  il remux non mandava `init.mp4` in 10 s, il player ripiegava sulla transcodifica, che apriva una seconda
+  estrazione dello stesso sottotitolo: primo segmento dopo 59 s. Correzioni: estrazione di un sottotitolo interno
+  solo dopo il primo segmento (massimo 25 s di attesa), una sola estrazione per file di cache (le altre richieste
+  aspettano), semaforo separato dai keyframe; una sessione chiusa nel frattempo non estrae più. Il player web, fermo
+  all'avvio, chiede al server (`client-error` con `stall: true` → `pending`) e se il server non ha ancora mandato
+  nulla aspetta altri 10 s (fino a 60 s) invece di ripiegare sulla transcodifica.
 
 - 2026-11-19 — **0.1.14**: guida XMLTV da file locale (lista M3U con percorso sul server) non si caricava: la
   cartella della cache non esisteva ancora (si creava solo per i download http). Copertine degli audiolibri prese da
