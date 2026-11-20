@@ -4,9 +4,9 @@ Questo file è la memoria del progetto tra una sessione e l'altra. Va aggiornato
 Se la sessione si interrompe, alla ripresa ("continua") si riparte da qui: leggere **Dove sono arrivato** e **Prossimi passi**.
 Le note sull'installazione dell'utente (mount, porte, librerie) stanno in `PROGRESS.local.md`, non versionato: leggerlo insieme a questo.
 
-## Fork — integrazione upstream (0.1.14 il 19/11, 0.1.17 il 19/11/2026)
+## Fork — integrazione upstream (0.1.23 il 20/11/2026)
 
-- Integrato upstream fino al commit aa598fa (0.1.17). Il fork differisce da upstream solo per la WebApp (grafica). Server, autenticazione, streaming, app Android e script allineati al progetto originale.
+- Integrato upstream fino al commit b26441f (0.1.23). Il fork differisce da upstream solo per la WebApp (grafica). Server, autenticazione, streaming, app Android e script allineati al progetto originale.
 - Conservato il tema blu-viola e il layout del fork. Audiolibri e Live TV usano le funzioni upstream.
 - Conservata la regola Git per i fine riga LF delle migrazioni SQLite.
 
@@ -482,6 +482,55 @@ Aggiornati il 15/11/2026. Stato dell'installazione dell'utente: in `PROGRESS.loc
 - Nessuno in sospeso dai punti 1–4.
 
 ## Registro
+
+- 2026-11-20 — **0.1.23**: in Jellyfin per Android TV toccare un attore non apriva nulla: `/Items/<persona>`
+  rispondeva 404. Ora c'è la scheda della persona (`person_dto`: nome, foto, TMDB) e `/Items` filtra per `PersonIds`
+  (righe Film/Serie/Episodi della pagina persona). Da confermare dall'app.
+
+- 2026-11-20 — **0.1.22**: Jellyfin per Android TV (0.20, Fire TV) crashava aprendo una libreria e dopo un cambio di
+  traccia audio. Ora `POST /ClientLog/Document` scrive nel log (WARN "rapporto di errore dall'app") i crash report
+  che l'app manda da sola: stack trace e logcat. Cause: (1) le librerie non avevano `DisplayPreferencesId`, che l'app
+  vuole per film e serie (`requireNotNull`); aggiunto a librerie, Live TV e cartella radice. (2) Dopo un errore o un
+  cambio d'audio l'app chiede PlaybackInfo con `EnableDirectPlay=false` e pretende un `TranscodingUrl`; rispondevamo
+  col solo direct play → crash (PlayMethod null). Ora in quel caso il profilo perde il file diretto e si passa da HLS
+  (remux se basta). Da confermare dall'app.
+
+- 2026-11-20 — **0.1.21**: canale Live TV da Jellyfin per Android TV → errore, senza mai chiedere il flusso. Causa
+  (letto il codice dell'app): con `SupportsDirectPlay` e `IsRemote` l'app apre `Path` così com'è, e `Path` era un
+  percorso relativo (`/Videos/…/stream.ts`), che ExoPlayer non apre; lo stesso fa Findroid con `Protocol: Http`. Dopo
+  il primo errore l'app spegne il direct play e cerca `TranscodingUrl`, che mancava (`SupportsTranscoding: false`).
+  Ora `Path` è assoluto (host visto dal client, `X-Forwarded-Proto/Host` dietro il tunnel, altrimenti l'indirizzo
+  pubblico delle impostazioni) e c'è un `TranscodingUrl` sullo stesso flusso TS; l'accesso resta legato al
+  `PlaySessionId`. Da confermare dall'app.
+
+- 2026-11-20 — **0.1.20**: film MKV grande da mount cloud con sottotitolo interno attivo: nero in Safari (HLS nativo),
+  sia in copia sia nella transcodifica di ripiego. Causa: Safari non mostra il video finché la traccia `<track>`
+  attiva non è caricata, e il WebVTT di un sottotitolo interno si estrae leggendo tutto il file (13 GB a ~22 MB/s,
+  ~10 min). In più a ogni nuova sessione (ripiego, riprova) la richiesta si chiudeva, l'FFmpeg dell'estrazione veniva
+  ucciso a metà (`kill_on_drop`) e ripartiva da zero: non finiva mai, lasciando `.tmp.vtt` vuoti in cache.
+  Ora: il player crea le tracce senza src, scarica il WebVTT con fetch e lo aggancia (blob) quando è pronto, quindi il
+  video parte subito e i sottotitoli compaiono dopo; l'estrazione gira in un task separato e arriva in fondo anche se
+  il player chiude la richiesta (le richieste successive aspettano lo stesso lavoro); tempo limite 10 min + 5 MB/s
+  della dimensione; i `.tmp.vtt` rimasti si cancellano all'avvio e in caso di errore o timeout.
+
+- 2026-11-19 — **0.1.19**: ancora 404 aprendo un canale da Swiftfin. Causa: `lt_channels_rows` (e `visible_channels`
+  della web app) mescolava `?1` e `?` anonimi; sqlx (SQLite) numera i `?` anonimi da 1, quindi `c.id = ?` riceveva
+  l'id dell'utente → "Canale non trovato" su scheda, PlaybackInfo, `/Items?ids=`. Nella web app lo stesso errore
+  rompeva i filtri per gruppo (utenti con gruppi limitati). Ora `livetv::number_params` numera i `?` anonimi.
+  Canali senza guida: programmi segnaposto di un'ora col nome del canale (anche nei buchi della guida), così
+  compaiono in "In onda" e nella guida delle app; gli id segnaposto si riaprono (canale + ora). Logo dei canali e
+  dei programmi su `/Items/<id>/Images/Primary` (prima 404). Provato su una copia delle sole tabelle Live TV con le
+  richieste di Swiftfin 1.7: scheda, ids, canali, in onda, sezioni, guida con più canali, flusso, loghi.
+
+- 2026-11-19 — **0.1.18**: Live TV in Swiftfin 1.7 (struttura nuova, `LiveTVGroupProvider`). Problemi trovati
+  leggendo il codice dell'app: "Canali" chiede `/Items?includeItemTypes=LiveTvChannel` (rispondeva vuoto); per
+  guardare un programma cerca il canale con `/Items?ids=<canale>` (vuoto → "errore sconosciuto"); la scheda del
+  canale non aveva `MediaSources` ("Unable to find media source"); le sezioni Serie/Film/Bambini/Sport/News
+  ignoravano IsMovie/IsSeries/… (stessi programmi ovunque); gli id dei programmi erano le righe del database,
+  riscritte a ogni aggiornamento della guida (404 sui programmi già mostrati); `channelIds` ripetuto teneva solo
+  l'ultimo canale. Ora `/Items` risponde con canali e programmi, la scheda del canale ha la sorgente, i filtri di
+  categoria valgono (true li vuole, false li esclude), l'id del programma è canale + ora d'inizio (i vecchi id
+  funzionano ancora) e i parametri ripetuti si uniscono. Da provare dall'app.
 
 - 2026-11-19 — **0.1.17**: dopo il riavvio per l'aggiornamento un film già aperto si fermava con "Riproduzione non
   riuscita" (hls.js: mediaSourceRequiresReset): la sessione era persa e i segmenti rispondevano 401, che il player

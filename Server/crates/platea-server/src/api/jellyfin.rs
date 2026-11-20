@@ -87,6 +87,7 @@ pub fn router() -> Router<Shared> {
         .route("/Sessions/Playing/Stopped", post(stopped))
         .route("/Sessions/Playing/Ping", post(ping))
         .route("/Sessions/Capabilities", post(ok_empty))
+        .route("/ClientLog/Document", post(client_log))
         .route("/Sessions/Capabilities/Full", post(ok_empty))
         .route("/Users/{user}/PlayedItems/{item}", post(played_add_u).delete(played_del_u))
         .route("/UserPlayedItems/{item}", post(played_add).delete(played_del))
@@ -404,6 +405,15 @@ async fn ping() -> &'static str {
     "Jellyfin Server"
 }
 
+/// Rapporti di errore delle app (Jellyfin per Android TV manda qui i crash): nel log del server, per capire cosa
+/// non le piace delle risposte. Testo limitato, nessun file scritto.
+async fn client_log(user: AuthUser, headers: HeaderMap, body: axum::body::Bytes) -> Json<Value> {
+    let client = auth_fields(&headers).get("client").cloned().unwrap_or_default();
+    let text = String::from_utf8_lossy(&body[..body.len().min(16 * 1024)]).into_owned();
+    tracing::warn!(user = %user.username, client = %client, "rapporto di errore dall'app:\n{text}");
+    Json(json!({ "FileName": format!("platea_{}.log", crate::util::random_hex(8)) }))
+}
+
 async fn ok_empty() -> StatusCode {
     StatusCode::NO_CONTENT
 }
@@ -686,6 +696,8 @@ async fn library_dto(state: &Shared, id: i64, name: &str, kind: &str) -> Value {
         "Etag": format!("{id}"),
         "Type": "CollectionFolder",
         "CollectionType": if kind == "movies" { "movies" } else { "tvshows" },
+        // Jellyfin per Android TV lo vuole per aprire una libreria di film o serie (requireNotNull: senza, crash).
+        "DisplayPreferencesId": guid(state, NS_LIBRARY, id).replace('-', ""),
         "IsFolder": true,
         "ChildCount": count,
         "LocationType": "FileSystem",
@@ -1281,12 +1293,55 @@ async fn item_q(State(state): State<Shared>, user: AuthUser, Path(item): Path<St
     item_detail(&state, &user, &item).await
 }
 
+/// Scheda di una persona del cast: la apre Jellyfin per Android TV toccando un attore (prima 404, non succedeva nulla).
+async fn person_dto(state: &Shared, pid: i64) -> ApiResult<Value> {
+    let (name, tmdb): (String, Option<i64>) = sqlx::query_as("SELECT name, tmdb_id FROM people WHERE id = ?")
+        .bind(pid)
+        .fetch_optional(&state.db.read)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Persona"))?;
+    let image: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM images WHERE person_id = ? AND kind = 'profile'").bind(pid).fetch_optional(&state.db.read).await?;
+    let id = guid(state, NS_PERSON, pid);
+    let mut provider = serde_json::Map::new();
+    if let Some(t) = tmdb {
+        provider.insert("Tmdb".into(), json!(t.to_string()));
+    }
+    let mut tags = serde_json::Map::new();
+    if let Some(i) = image {
+        tags.insert("Primary".into(), json!(state.ids.encode(i)));
+    }
+    Ok(json!({
+        "Name": name,
+        "ServerId": state.server_id,
+        "Id": id,
+        "Etag": format!("p{pid}"),
+        "SortName": name,
+        "Type": "Person",
+        "IsFolder": false,
+        "LocationType": "Virtual",
+        "MediaType": "Unknown",
+        "ProviderIds": provider,
+        "ImageTags": tags,
+        "BackdropImageTags": [],
+        "ImageBlurHashes": {},
+        "People": [],
+        "Genres": [],
+        "GenreItems": [],
+        "Studios": [],
+        "Taglines": [],
+        "RemoteTrailers": [],
+        "UserData": { "PlaybackPositionTicks": 0, "PlayCount": 0, "IsFavorite": false, "Played": false, "Key": format!("person{pid}"), "ItemId": id },
+    }))
+}
+
 async fn item_detail(state: &Shared, user: &AuthUser, item: &str) -> ApiResult<Json<Value>> {
     match parse_ref(state, item) {
         Some(Ref::Item(i)) => Ok(Json(detail_dto(state, user, i).await?)),
         Some(Ref::Channel(c)) => Ok(Json(lt_channel_dto(state, user, c, true).await?)),
         Some(Ref::Program(p)) => Ok(Json(lt_program_dto_by_id(state, user, p).await?)),
         Some(Ref::LiveView) => Ok(Json(live_view_dto(state))),
+        Some(Ref::Person(p)) => Ok(Json(person_dto(state, p).await?)),
         Some(Ref::Library(l)) => {
             let row: (String, String) = sqlx::query_as("SELECT name, kind FROM libraries WHERE id = ?")
                 .bind(l)
@@ -1316,6 +1371,7 @@ struct ItemsQuery {
     is_favorite: Option<bool>,
     is_played: Option<bool>,
     genres: Option<String>,
+    person_ids: Option<String>,
     years: Option<String>,
     name_starts_with: Option<String>,
     #[serde(alias = "userId", alias = "UserId")]
@@ -1367,6 +1423,7 @@ fn normalize_query(uri: &Uri) -> ItemsQuery {
         is_favorite: b("isfavorite"),
         is_played: b("isplayed"),
         genres: s("genres"),
+        person_ids: s("personids"),
         years: s("years"),
         name_starts_with: s("namestartswith"),
         user_id: s("userid"),
@@ -1377,6 +1434,9 @@ fn normalize_query(uri: &Uri) -> ItemsQuery {
 }
 
 async fn query_items(state: &Shared, user: &AuthUser, q: ItemsQuery) -> ApiResult<Json<Value>> {
+    if let Some(v) = live_items(state, user, &q).await? {
+        return Ok(Json(v));
+    }
     let mut sql = format!("{SELECT} WHERE 1 {}", user.library_filter("i.library_id"));
     let mut binds: Vec<Value> = vec![json!(user.user_id)];
     // Tutti i "?" di un frammento usano lo stesso valore.
@@ -1488,6 +1548,18 @@ async fn query_items(state: &Shared, user: &AuthUser, q: ItemsQuery) -> ApiResul
     if let Some(g) = &q.genres {
         let first = g.split('|').next().unwrap_or(g).to_string();
         push(&mut sql, " AND EXISTS (SELECT 1 FROM item_genres ig JOIN genres g ON g.id = ig.genre_id WHERE ig.item_id = i.id AND g.name = ?)", json!(first));
+    }
+    // Pagina di una persona (Jellyfin per Android TV: film, serie ed episodi con `PersonIds`).
+    if let Some(p) = &q.person_ids {
+        let ids: Vec<String> = p
+            .split(',')
+            .filter_map(|x| match parse_ref(state, x.trim()) {
+                Some(Ref::Person(id)) => Some(id.to_string()),
+                _ => None,
+            })
+            .collect();
+        let ids = if ids.is_empty() { "0".to_string() } else { ids.join(",") };
+        sql.push_str(&format!(" AND EXISTS (SELECT 1 FROM item_people ip WHERE ip.item_id = i.id AND ip.person_id IN ({ids}))"));
     }
     if let Some(y) = &q.years {
         let years: Vec<String> = y.split(',').filter_map(|x| x.trim().parse::<i64>().ok()).map(|x| x.to_string()).collect();
@@ -1724,7 +1796,13 @@ async fn image(State(state): State<Shared>, Path((item, kind)): Path<(String, St
     serve_image(&state, &item, &kind, q.w, &headers).await
 }
 
-async fn serve_image(state: &Shared, item: &str, kind: &str, w: Option<u32>, _headers: &HeaderMap) -> ApiResult<Response> {
+async fn serve_image(state: &Shared, item: &str, kind: &str, w: Option<u32>, headers: &HeaderMap) -> ApiResult<Response> {
+    // Canali (e i loro programmi): il logo dalla sorgente, come nella web app.
+    match parse_ref(state, item) {
+        Some(Ref::Channel(c)) => return crate::api::livetv::logo_response(state, c, headers).await,
+        Some(Ref::Program(p)) if p >> 32 != 0 => return crate::api::livetv::logo_response(state, p >> 32, headers).await,
+        _ => {}
+    }
     let image_id: Option<i64> = match parse_ref(state, item) {
         Some(Ref::Item(i)) => {
             let kinds: &[&str] = match kind.to_lowercase().as_str() {
@@ -1781,7 +1859,8 @@ async fn playback_info(
     if let Some(Ref::Channel(c)) = parse_ref(&state, &item) {
         let play_session = crate::util::random_hex(16);
         grant_stream(&play_session, &user, -c, crate::auth::peer_ip(&state, &parts));
-        return Ok(Json(json!({ "MediaSources": [lt_media_source(&state, &user, c, &play_session).await?], "PlaySessionId": play_session })));
+        let base = request_base(&state, headers);
+        return Ok(Json(json!({ "MediaSources": [lt_media_source(&state, &user, c, &play_session, &base).await?], "PlaySessionId": play_session })));
     }
     let id = item_id(&state, &item)?;
     let row = crate::api::items::load_item(&state, &user, id).await?;
@@ -1809,7 +1888,14 @@ async fn playback_info(
         return Ok(direct());
     }
     let max_bitrate = num("maxstreamingbitrate", "MaxStreamingBitrate").filter(|b| *b > 0).map(|b| b as u64);
-    let profile = super::jellyfin_profile::convert(profile_json, max_bitrate);
+    let mut profile = super::jellyfin_profile::convert(profile_json, max_bitrate);
+    // Direct play rifiutato dall'app (Jellyfin per Android TV dopo un errore o un cambio di traccia audio): le serve un
+    // `TranscodingUrl`, senza va in crash. Niente file diretto nel profilo, così si passa da HLS (remux se basta).
+    let no_direct_play = b["EnableDirectPlay"].as_bool() == Some(false) || q.get("enabledirectplay").is_some_and(|v| v.eq_ignore_ascii_case("false"));
+    if no_direct_play {
+        profile.containers.clear();
+        profile.protocols.retain(|p| p == "hls");
+    }
     let source = b["MediaSourceId"].as_str().map(String::from).or_else(|| q.get("mediasourceid").cloned());
     let fid = choose_file(&state, id, source.as_deref()).await?;
     let info = crate::api::playback::load_file(&state, fid).await?;
@@ -2298,6 +2384,7 @@ fn root_dto(state: &Shared) -> Value {
         "ServerId": state.server_id,
         "Id": "e9d5075a555c1cbc394eec4cef295274",
         "Type": "UserRootFolder",
+        "DisplayPreferencesId": "e9d5075a555c1cbc394eec4cef295274",
         "IsFolder": true,
         "CollectionType": "folders",
         "LocationType": "Remote",
@@ -2556,6 +2643,7 @@ fn live_view_dto(state: &Shared) -> Value {
         "Etag": "livetv",
         "Type": "UserView",
         "CollectionType": "livetv",
+        "DisplayPreferencesId": "livetv",
         "IsFolder": true,
         "ChildCount": 0,
         "LocationType": "Virtual",
@@ -2597,6 +2685,7 @@ async fn lt_channels_rows(state: &Shared, user: &AuthUser, only: Option<i64>, fa
         sql.push_str(" AND EXISTS (SELECT 1 FROM user_tv_favorites f WHERE f.channel_id = c.id AND f.user_id = ?1)");
     }
     sql.push_str(" ORDER BY c.number IS NULL, c.number, c.name");
+    let sql = crate::livetv::number_params(&sql, 2);
     let mut q = sqlx::query_as::<_, LtChannel>(&sql).bind(user.user_id);
     for b in &binds {
         q = q.bind(b);
@@ -2636,7 +2725,6 @@ fn channel_value(state: &Shared, c: &LtChannel, current: Option<Value>) -> Value
 
 #[derive(sqlx::FromRow)]
 struct LtProgram {
-    id: i64,
     channel_id: i64,
     start_ms: i64,
     end_ms: i64,
@@ -2656,10 +2744,50 @@ struct LtProgram {
 const LT_PR: &str = "p.id, p.channel_id, p.start_ms, p.end_ms, p.title, p.subtitle, p.description, p.category, p.season, p.episode, p.is_new, p.rating,
   c.name AS channel_name, c.number AS channel_number, c.logo_url";
 
-fn program_value(state: &Shared, p: &LtProgram) -> Value {
-    let id = guid(state, NS_PROGRAM, p.id);
+/// Id del programma per le app: canale e ora d'inizio, non la riga del database. L'aggiornamento della guida
+/// riscrive le righe (id nuovi), e Swiftfin chiedeva ancora quelle vecchie (404).
+fn program_key(channel_id: i64, start_ms: i64) -> i64 {
+    (channel_id << 32) | (start_ms.div_euclid(1000) & 0xffff_ffff)
+}
+
+/// Riga del database di un id di programma (anche quelli vecchi, che erano la riga stessa).
+async fn program_row(state: &Shared, key: i64) -> ApiResult<i64> {
+    if key >> 32 == 0 {
+        return Ok(key);
+    }
+    sqlx::query_scalar("SELECT id FROM tv_programs WHERE channel_id = ? AND start_ms >= ? AND start_ms < ?")
+        .bind(key >> 32)
+        .bind((key & 0xffff_ffff) * 1000)
+        .bind((key & 0xffff_ffff) * 1000 + 1000)
+        .fetch_optional(&state.db.read)
+        .await?
+        .ok_or_else(|| ApiError::not_found("Programma"))
+}
+
+struct ProgramKind {
+    series: bool,
+    news: bool,
+    sports: bool,
+    kids: bool,
+    movie: bool,
+}
+
+/// Categorie di Jellyfin dalla categoria XMLTV.
+fn program_kind(p: &LtProgram) -> ProgramKind {
     let cat = p.category.clone().unwrap_or_default().to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| cat.contains(w));
+    ProgramKind {
+        series: p.season.is_some() || p.episode.is_some() || has(&["serie", "series", "telefilm", "fiction", "soap"]),
+        news: has(&["news", "notizi", "telegiornal", "tg"]),
+        sports: has(&["sport", "calcio", "football", "soccer", "motori", "tennis", "basket"]),
+        kids: has(&["kids", "bambin", "ragazz", "children", "animazion", "cartoni"]),
+        movie: has(&["film", "movie", "cinema"]),
+    }
+}
+
+fn program_value(state: &Shared, p: &LtProgram) -> Value {
+    let id = guid(state, NS_PROGRAM, program_key(p.channel_id, p.start_ms));
+    let k = program_kind(p);
     let now = crate::util::now_ms();
     json!({
         "Name": p.title,
@@ -2680,11 +2808,11 @@ fn program_value(state: &Shared, p: &LtProgram) -> Value {
         "IndexNumber": p.episode,
         "Genres": p.category.iter().collect::<Vec<_>>(),
         "OfficialRating": p.rating,
-        "IsSeries": p.season.is_some() || p.episode.is_some(),
-        "IsNews": has(&["news", "notizi", "telegiornal", "tg"]),
-        "IsSports": has(&["sport"]),
-        "IsKids": has(&["kids", "bambin", "ragazz", "children", "animazion"]),
-        "IsMovie": has(&["film", "movie", "cinema"]),
+        "IsSeries": k.series,
+        "IsNews": k.news,
+        "IsSports": k.sports,
+        "IsKids": k.kids,
+        "IsMovie": k.movie,
         "IsPremiere": p.is_new != 0,
         "IsLive": false,
         "IsNew": p.is_new != 0,
@@ -2718,13 +2846,94 @@ async fn current_programs(state: &Shared, ids: &[i64]) -> ApiResult<HashMap<i64,
     Ok(out)
 }
 
+/// Scheda completa del canale: con la sorgente, come Jellyfin. Swiftfin la legge prima di chiedere PlaybackInfo
+/// e senza `MediaSources` non avvia la riproduzione ("Unable to find media source").
 async fn lt_channel_dto(state: &Shared, user: &AuthUser, id: i64, current: bool) -> ApiResult<Value> {
     let c = lt_channels_rows(state, user, Some(id), false).await?.into_iter().next().ok_or_else(|| ApiError::not_found("Canale"))?;
     let cur = if current { current_programs(state, &[c.id]).await?.remove(&c.id) } else { None };
-    Ok(channel_value(state, &c, cur))
+    let mut v = channel_value(state, &c, cur);
+    if current {
+        v["MediaSources"] = json!([lt_media_source(state, user, c.id, "", "").await?]);
+    }
+    Ok(v)
 }
 
-async fn lt_program_dto_by_id(state: &Shared, user: &AuthUser, id: i64) -> ApiResult<Value> {
+/// `/Items` per la Live TV: i canali (tipo `TvChannel`/`LiveTvChannel` o dentro la vista Live TV) e canali o
+/// programmi chiesti per id. Swiftfin apre "Canali" e trova il canale di un programma così, non con `/LiveTv/Channels`.
+async fn live_items(state: &Shared, user: &AuthUser, q: &ItemsQuery) -> ApiResult<Option<Value>> {
+    let page = |items: Vec<Value>| {
+        let total = items.len();
+        let start = q.start_index.unwrap_or(0).max(0) as usize;
+        let limit = q.limit.map(|l| l.max(0) as usize).unwrap_or(total);
+        json!({ "Items": items.into_iter().skip(start).take(limit).collect::<Vec<_>>(), "TotalRecordCount": total, "StartIndex": start })
+    };
+    if let Some(ids) = &q.ids {
+        let refs: Vec<Option<Ref>> = ids.split(',').map(|x| parse_ref(state, x.trim())).collect();
+        let live = refs.iter().any(|r| matches!(r, Some(Ref::Channel(_)) | Some(Ref::Program(_))));
+        let other = refs.iter().any(|r| matches!(r, Some(Ref::Item(_))));
+        if !live || other {
+            return Ok(None);
+        }
+        let mut items = Vec::new();
+        for r in refs.into_iter().flatten() {
+            let v = match r {
+                Ref::Channel(c) => lt_channel_dto(state, user, c, true).await.ok(),
+                Ref::Program(p) => lt_program_dto_by_id(state, user, p).await.ok(),
+                _ => None,
+            };
+            items.extend(v);
+        }
+        return Ok(Some(page(items)));
+    }
+    let types: Vec<String> = q.include_item_types.as_deref().unwrap_or("").split(',').map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()).collect();
+    let wants_channels = types.iter().any(|t| t == "tvchannel" || t == "livetvchannel");
+    let in_view = q.parent_id.as_deref().and_then(|p| parse_ref(state, p)).is_some_and(|r| matches!(r, Ref::LiveView));
+    if !(wants_channels || in_view && types.is_empty()) {
+        return Ok(None);
+    }
+    let mut rows = lt_channels_rows(state, user, None, q.is_favorite == Some(true)).await?;
+    if let Some(term) = q.search_term.as_deref().map(str::to_lowercase) {
+        rows.retain(|c| c.name.to_lowercase().contains(&term));
+    }
+    let cur = current_programs(state, &rows.iter().map(|c| c.id).collect::<Vec<_>>()).await?;
+    Ok(Some(page(rows.iter().map(|c| channel_value(state, c, cur.get(&c.id).cloned())).collect())))
+}
+
+const PLACEHOLDER_MS: i64 = 3_600_000;
+
+/// Programma segnaposto (canale senza guida): un'ora, col nome del canale. L'id è canale + inizio come gli altri.
+fn placeholder_program(c: &LtChannel, start_ms: i64) -> LtProgram {
+    LtProgram {
+        channel_id: c.id,
+        start_ms,
+        end_ms: start_ms + PLACEHOLDER_MS,
+        title: c.name.clone(),
+        subtitle: None,
+        description: None,
+        category: None,
+        season: None,
+        episode: None,
+        is_new: 0,
+        rating: None,
+        channel_name: c.name.clone(),
+        channel_number: c.number,
+        logo_url: c.logo_url.clone(),
+    }
+}
+
+async fn lt_program_dto_by_id(state: &Shared, user: &AuthUser, key: i64) -> ApiResult<Value> {
+    let id = match program_row(state, key).await {
+        Ok(id) => id,
+        // Segnaposto: si ricostruisce dall'id, se il canale è visibile e l'ora è allineata.
+        Err(e) => {
+            let start = (key & 0xffff_ffff) * 1000;
+            let c = lt_channels_rows(state, user, Some(key >> 32), false).await?.into_iter().next();
+            return match c {
+                Some(c) if key >> 32 != 0 && start % PLACEHOLDER_MS == 0 => Ok(program_value(state, &placeholder_program(&c, start))),
+                _ => Err(e),
+            };
+        }
+    };
     let p: LtProgram = sqlx::query_as(&format!("SELECT {LT_PR} FROM tv_programs p JOIN tv_channels c ON c.id = p.channel_id WHERE p.id = ?"))
         .bind(id)
         .fetch_optional(&state.db.read)
@@ -2754,7 +2963,18 @@ fn qmap(uri: &Uri) -> HashMap<String, String> {
     if let Some(qs) = uri.query() {
         for pair in qs.split('&') {
             let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-            q.insert(k.to_lowercase(), urlencoding::decode(v).map(|s| s.into_owned()).unwrap_or_default());
+            let v = urlencoding::decode(v).map(|s| s.into_owned()).unwrap_or_default();
+            // Swiftfin ripete il parametro per ogni valore (`channelIds=a&channelIds=b`): si uniscono con la virgola.
+            q.entry(k.to_lowercase())
+                .and_modify(|e: &mut String| {
+                    if !v.is_empty() {
+                        if !e.is_empty() {
+                            e.push(',');
+                        }
+                        e.push_str(&v);
+                    }
+                })
+                .or_insert(v);
         }
     }
     q
@@ -2801,6 +3021,12 @@ struct ProgramFilter {
     max_end: Option<i64>,
     is_airing: Option<bool>,
     has_aired: Option<bool>,
+    /// IsMovie, IsSeries, IsNews, IsKids, IsSports: true li vuole, false li esclude (Swiftfin manda tutti e cinque).
+    is_movie: Option<bool>,
+    is_series: Option<bool>,
+    is_news: Option<bool>,
+    is_kids: Option<bool>,
+    is_sports: Option<bool>,
     start: usize,
     limit: Option<usize>,
 }
@@ -2810,7 +3036,8 @@ fn parse_jf_date(s: &str) -> Option<i64> {
 }
 
 async fn lt_programs(state: &Shared, user: &AuthUser, f: ProgramFilter) -> ApiResult<Json<Value>> {
-    let allowed: Vec<i64> = lt_channels_rows(state, user, None, false).await?.iter().map(|c| c.id).collect();
+    let visible = lt_channels_rows(state, user, None, false).await?;
+    let allowed: Vec<i64> = visible.iter().map(|c| c.id).collect();
     let chans: Vec<i64> = if f.channels.is_empty() { allowed.clone() } else { f.channels.iter().copied().filter(|c| allowed.contains(c)).collect() };
     if chans.is_empty() {
         return Ok(Json(json!({ "Items": [], "TotalRecordCount": 0, "StartIndex": 0 })));
@@ -2859,7 +3086,35 @@ async fn lt_programs(state: &Shared, user: &AuthUser, f: ProgramFilter) -> ApiRe
     for b in &binds {
         q = q.bind(b);
     }
-    let rows = q.fetch_all(&state.db.read).await?;
+    let mut rows = q.fetch_all(&state.db.read).await?;
+    // Canali senza guida in questo intervallo: programmi segnaposto di un'ora col nome del canale. Le app (Swiftfin)
+    // mostrano solo programmi: senza, il canale non compare in "In onda" né nella guida.
+    if f.has_aired != Some(true) && f.is_airing != Some(false) {
+        let with_guide: std::collections::HashSet<i64> = rows.iter().map(|p| p.channel_id).collect();
+        let (lo, hi) = if f.is_airing == Some(true) {
+            (now, now + 1)
+        } else {
+            let lo = f.min_end.or(f.min_start).unwrap_or(now);
+            let hi = f.max_start.or(f.max_end).unwrap_or(lo + 86_400_000);
+            (lo, hi.min(lo + 7 * 86_400_000))
+        };
+        for c in visible.iter().filter(|c| chans.contains(&c.id) && !with_guide.contains(&c.id)) {
+            let mut start = lo.div_euclid(PLACEHOLDER_MS) * PLACEHOLDER_MS;
+            while start < hi {
+                if f.has_aired != Some(false) || start + PLACEHOLDER_MS > now {
+                    rows.push(placeholder_program(c, start));
+                }
+                start += PLACEHOLDER_MS;
+            }
+        }
+        rows.sort_by(|a, b| a.start_ms.cmp(&b.start_ms).then(a.channel_number.partial_cmp(&b.channel_number).unwrap_or(std::cmp::Ordering::Equal)));
+    }
+    rows.retain(|p| {
+        let k = program_kind(p);
+        [(f.is_movie, k.movie), (f.is_series, k.series), (f.is_news, k.news), (f.is_kids, k.kids), (f.is_sports, k.sports)]
+            .iter()
+            .all(|(want, is)| want.is_none_or(|w| w == *is))
+    });
     let total = rows.len();
     let items: Vec<Value> = rows.iter().skip(f.start).take(f.limit.unwrap_or(total)).map(|p| program_value(state, p)).collect();
     Ok(Json(json!({ "Items": items, "TotalRecordCount": total, "StartIndex": f.start })))
@@ -2884,6 +3139,11 @@ async fn lt_programs_q(State(state): State<Shared>, user: AuthUser, uri: Uri) ->
         max_end: q.get("maxenddate").and_then(|v| parse_jf_date(v)),
         is_airing: b("isairing"),
         has_aired: b("hasaired"),
+        is_movie: b("ismovie"),
+        is_series: b("isseries"),
+        is_news: b("isnews"),
+        is_kids: b("iskids"),
+        is_sports: b("issports"),
         start: q.get("startindex").and_then(|v| v.parse().ok()).unwrap_or(0),
         limit: q.get("limit").and_then(|v| v.parse().ok()),
     };
@@ -2901,6 +3161,11 @@ async fn lt_programs_body(State(state): State<Shared>, user: AuthUser, body: axu
         max_end: d("MaxEndDate"),
         is_airing: v["IsAiring"].as_bool(),
         has_aired: v["HasAired"].as_bool(),
+        is_movie: v["IsMovie"].as_bool(),
+        is_series: v["IsSeries"].as_bool(),
+        is_news: v["IsNews"].as_bool(),
+        is_kids: v["IsKids"].as_bool(),
+        is_sports: v["IsSports"].as_bool(),
         start: v["StartIndex"].as_u64().unwrap_or(0) as usize,
         limit: v["Limit"].as_u64().map(|l| l as usize),
     };
@@ -2959,8 +3224,23 @@ async fn lt_stream(state: &Shared, user: &AuthUser, channel: i64) -> ApiResult<R
     Ok(Response::builder().header(header::CONTENT_TYPE, "video/mp2t").header(header::CACHE_CONTROL, "no-store").body(Body::from_stream(body)).unwrap())
 }
 
+/// Indirizzo del server come lo vede il client (dietro un proxy: X-Forwarded-*), per gli URL assoluti.
+fn request_base(state: &Shared, headers: &HeaderMap) -> String {
+    let first =
+        |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).and_then(|v| v.split(',').next()).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    match first("x-forwarded-host").or_else(|| first("host")) {
+        Some(host) => {
+            let proto = first("x-forwarded-proto").filter(|p| p == "http" || p == "https").unwrap_or_else(|| "http".into());
+            format!("{proto}://{host}")
+        }
+        None => state.settings.get().general.public_url.trim_end_matches('/').to_string(),
+    }
+}
+
 /// Sorgente di un canale per PlaybackInfo: MPEG-TS infinito, letto dal client così com'è.
-async fn lt_media_source(state: &Shared, user: &AuthUser, channel: i64, play_session: &str) -> ApiResult<Value> {
+/// `Path` è un URL assoluto: con `IsRemote` Jellyfin per Android TV e Findroid lo aprono così com'è (un percorso
+/// relativo li faceva fallire). L'accesso passa dal permesso legato al `PlaySessionId`.
+async fn lt_media_source(state: &Shared, user: &AuthUser, channel: i64, play_session: &str, base: &str) -> ApiResult<Value> {
     if !user.perms.allow_livetv {
         return Err(ApiError::Forbidden("Live TV non abilitata".into()));
     }
@@ -2969,6 +3249,7 @@ async fn lt_media_source(state: &Shared, user: &AuthUser, channel: i64, play_ses
     let codecs: Value = codecs.as_deref().and_then(|x| serde_json::from_str(x).ok()).unwrap_or(json!({}));
     let id = guid(state, NS_CHANNEL, c.id);
     let url = format!("/Videos/{id}/stream.ts?static=true&MediaSourceId={id}&PlaySessionId={play_session}");
+    let path = format!("{base}{url}");
     let mut streams = Vec::new();
     if let Some(v) = codecs["video"].as_str() {
         streams.push(json!({ "Type": "Video", "Codec": v, "Index": 0, "Width": codecs["width"], "Height": codecs["height"], "IsInterlaced": codecs["interlaced"].as_bool().unwrap_or(false),
@@ -2985,7 +3266,7 @@ async fn lt_media_source(state: &Shared, user: &AuthUser, channel: i64, play_ses
     Ok(json!({
         "Protocol": "Http",
         "Id": id,
-        "Path": url,
+        "Path": path,
         "Type": "Default",
         "Container": "ts",
         "Name": c.name,
@@ -2996,7 +3277,11 @@ async fn lt_media_source(state: &Shared, user: &AuthUser, channel: i64, play_ses
         "IgnoreDts": true,
         "IgnoreIndex": true,
         "GenPtsInput": true,
-        "SupportsTranscoding": false,
+        // Ripiego delle app senza direct play (Jellyfin per Android TV dopo un errore, o con "riproduzione diretta"
+        // della Live TV spenta): stesso flusso TS, che il server già adatta solo come trasporto.
+        "SupportsTranscoding": true,
+        "TranscodingUrl": url,
+        "TranscodingContainer": "ts",
         "SupportsDirectStream": true,
         "SupportsDirectPlay": true,
         "IsInfiniteStream": true,
@@ -3118,6 +3403,7 @@ async fn create_from_body(state: &Shared, user: &AuthUser, _parts: &axum::http::
     let Some(Ref::Program(p)) = v["ProgramId"].as_str().and_then(|p| parse_ref(state, p)) else {
         return Err(ApiError::BadRequest("ProgramId mancante".into()));
     };
+    let p = program_row(state, p).await?;
     let req = json!({ "program_id": state.ids.encode(p), "series": series, "only_new": v["RecordNewOnly"].as_bool().unwrap_or(false) });
     let _ = crate::api::livetv::record_for(state, user, req).await?;
     Ok(StatusCode::NO_CONTENT)
