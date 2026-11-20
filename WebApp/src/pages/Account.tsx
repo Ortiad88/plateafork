@@ -10,7 +10,6 @@ import { useSession } from "../session";
 import { useI18n } from "../i18n";
 import { useClientLabel } from "../components/Logo";
 import { LOCALES, type LocaleCode } from "../i18n/locales";
-import { getTheme, setTheme, type Theme } from "../lib/theme";
 import { DEFAULT_PREFS, LANGUAGES, languageName, savePrefs } from "../lib/prefs";
 
 export default function Account() {
@@ -19,7 +18,6 @@ export default function Account() {
   const { me, logout, reload, info } = useSession();
   const qc = useQueryClient();
   const { data: libs } = useLibraries();
-  const [theme, setThemeState] = useState<Theme>(getTheme());
   const [prefs, setPrefs] = useState<UserPrefs>({ ...DEFAULT_PREFS, ...me?.preferences });
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -77,7 +75,6 @@ export default function Account() {
         <h2 className="t-h3">{t("account.appearance")}</h2>
         <div className="form-grid">
           <SelectField label={t("account.language")} value={locale} onChange={(v) => setLocale(v as LocaleCode)} options={Object.entries(LOCALES).map(([k, v]) => ({ value: k, label: v.name }))} />
-          <SelectField label={t("account.theme")} value={theme} onChange={(v) => { setTheme(v as Theme); setThemeState(v as Theme); update({ theme: v === "system" ? "auto" : v }); }} options={[{ value: "dark", label: t("account.themeDark") }, { value: "light", label: t("account.themeLight") }, { value: "system", label: t("account.themeSystem") }]} />
         </div>
       </section>
 

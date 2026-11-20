@@ -9,6 +9,7 @@ Le note sull'installazione dell'utente (mount, porte, librerie) stanno in `PROGR
 - Integrato upstream fino al commit b26441f (0.1.23). Il fork differisce da upstream solo per la WebApp (grafica). Server, autenticazione, streaming, app Android e script allineati al progetto originale.
 - Conservato il tema blu-viola e il layout del fork. Audiolibri e Live TV usano le funzioni upstream.
 - Conservata la regola Git per i fine riga LF delle migrazioni SQLite.
+- Home "Vetro" (20/11/2026): hero a tutto schermo con carosello 3D dei titoli in evidenza, barra laterale in vetro con menu hamburger, barra delle librerie, righe in vetro e "Novità più votate". App solo scura. Progetto e piano in `docs/superpowers/`.
 
 ## Indicazioni di lavoro (dall'utente)
 

@@ -6,10 +6,10 @@ export function getTheme(): Theme {
   try { return (localStorage.getItem(KEY) as Theme) || "dark"; } catch { return "dark"; }
 }
 
-export function applyTheme(t: Theme = getTheme()) {
-  const resolved = t === "system" ? (window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : t;
-  document.documentElement.dataset.theme = resolved;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", resolved === "light" ? "#f6f7f9" : "#050608");
+// ponytail: il fork è solo scuro; getTheme/setTheme restano per non toccare il resto di upstream.
+export function applyTheme(_t: Theme = getTheme()) {
+  document.documentElement.dataset.theme = "dark";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#071325");
 }
 
 export function setTheme(t: Theme) {
