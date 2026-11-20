@@ -1,0 +1,39 @@
+import type { Item } from "../api/types";
+
+export interface Featured { item: Item; resume: boolean }
+
+/**
+ * Titoli in evidenza nella Home: prima ciò che si sta guardando (se ha uno sfondo), poi film e serie aggiunti di
+ * recente con sfondo e locandina. L'ordine dei recenti ruota con il giorno, così resta stabile per tutta la giornata.
+ */
+export function pickFeaturedList(resume: Item[], recent: Item[], day: number, max = 7): Featured[] {
+  const out: Featured[] = [];
+  const seen = new Set<string>();
+  const take = (item: Item, isResume: boolean) => {
+    const key = item.series_id ?? item.id;
+    if (out.length >= max || seen.has(item.id) || seen.has(key)) return;
+    seen.add(item.id).add(key);
+    out.push({ item, resume: isResume });
+  };
+  for (const i of resume) if (i.images.backdrop) take(i, true);
+  const pool = recent.filter((i) => (i.kind === "movie" || i.kind === "series") && i.images.backdrop && i.images.poster);
+  const start = pool.length ? day % pool.length : 0;
+  for (let k = 0; k < pool.length; k++) take(pool[(start + k) % pool.length], false);
+  return out;
+}
+
+/** Posizione di una scheda nel carosello rispetto a quella attiva: distanza circolare, null oltre ±2. */
+export function slotOf(index: number, active: number, count: number): -2 | -1 | 0 | 1 | 2 | null {
+  let d = (((index - active) % count) + count) % count;
+  if (d > count / 2) d -= count;
+  return d >= -2 && d <= 2 ? (d as -2 | -1 | 0 | 1 | 2) : null;
+}
+
+/** I titoli (film e serie) con il voto della comunità più alto, senza doppioni. */
+export function topRated(items: Item[], limit = 10): Item[] {
+  const seen = new Set<string>();
+  return items
+    .filter((i) => (i.kind === "movie" || i.kind === "series") && i.community_rating != null && !seen.has(i.id) && seen.add(i.id))
+    .sort((a, b) => b.community_rating! - a.community_rating!)
+    .slice(0, limit);
+}

@@ -6,20 +6,7 @@ import { api, imageUrl } from "../api/client";
 import type { Item, ItemDetail } from "../api/types";
 import { useI18n } from "../i18n";
 
-/**
- * "In scena": il titolo in cima alla home. Lo sfondo occupa tutta la larghezza e scende nel fondo della pagina;
- * l'interfaccia resta neutra e l'unico blu è il Play. Prima ciò che si stava guardando, altrimenti un titolo
- * aggiunto di recente con uno sfondo, scelto in modo stabile per tutta la giornata.
- */
-export function pickFeatured(resume: Item[], recent: Item[]): { item: Item; resume: boolean } | null {
-  const r = resume.find((i) => i.images.backdrop);
-  if (r) return { item: r, resume: true };
-  const pool = recent.filter((i) => i.images.backdrop && (i.kind === "movie" || i.kind === "series"));
-  if (pool.length === 0) return null;
-  const day = Math.floor(Date.now() / 86_400_000);
-  return { item: pool[day % pool.length], resume: false };
-}
-
+/** "In scena": il titolo in cima alla home (scelto da `pickFeaturedList` in `lib/featured.ts`). */
 export function Hero({ item, resume }: { item: Item; resume: boolean }) {
   const { t, duration, num, date } = useI18n();
   const nav = useNavigate();

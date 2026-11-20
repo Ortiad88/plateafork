@@ -5,7 +5,8 @@ import { Search } from "lucide-react";
 import { api } from "../api/client";
 import type { Home as HomeData } from "../api/types";
 import { PosterCard, PosterSkeleton } from "../components/PosterCard";
-import { Hero, pickFeatured } from "../components/Hero";
+import { Hero } from "../components/Hero";
+import { pickFeaturedList } from "../lib/featured";
 import { Alert, Empty } from "../components/ui";
 import { useSession } from "../session";
 import { useT } from "../i18n";
@@ -27,7 +28,7 @@ export default function Home() {
   const resume = order.includes("resume") ? data?.resume ?? [] : [];
   const nextUp = data?.next_up ?? [];
   const recent = data?.recent.filter((r) => r.items.length > 0) ?? [];
-  const featured = pickFeatured(resume, recent.flatMap((r) => r.items));
+  const featured = pickFeaturedList(resume, recent.flatMap((r) => r.items), Math.floor(Date.now() / 86_400_000))[0];
   const resumeRow = resume.filter((i) => !(featured?.resume && i.id === featured.item.id));
   const { data: tv } = useLiveStatus();
   const sections: Record<string, ReactNode> = {
