@@ -129,6 +129,8 @@ const it = {
   },
   home: {
     search: "Cerca nella libreria",
+    forYou: "Per te",
+    topRated: "Novità più votate",
     loadError: "Impossibile caricare i contenuti.",
     listEmpty: "La lista è vuota. Salva un titolo dai preferiti o dalla home per ritrovarlo qui.",
     listError: "Impossibile aggiornare la lista.",

@@ -1,12 +1,13 @@
 import { Fragment, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { api } from "../api/client";
 import type { Home as HomeData } from "../api/types";
 import { PosterCard, PosterSkeleton } from "../components/PosterCard";
 import { HeroStage } from "../components/Hero";
-import { pickFeaturedList } from "../lib/featured";
+import { pickFeaturedList, topRated } from "../lib/featured";
+import { useLibraries } from "../components/Layout";
 import { Alert, Empty } from "../components/ui";
 import { useSession } from "../session";
 import { useT } from "../i18n";
@@ -31,6 +32,10 @@ export default function Home() {
   const featured = pickFeaturedList(resume, recent.flatMap((r) => r.items), Math.floor(Date.now() / 86_400_000));
   const resumeRow = resume.filter((i) => !featured.some((f) => f.resume && f.item.id === i.id));
   const { data: tv } = useLiveStatus();
+  const { data: libs } = useLibraries();
+  const best = topRated(recent.flatMap((r) => r.items));
+  // "Novità più votate" segue "Continua a guardare" (o apre la pagina se l'utente ha tolto quella sezione).
+  const shown = order.includes("resume") ? order.flatMap((s) => (s === "resume" ? ["resume", "top"] : [s])) : ["top", ...order];
   const sections: Record<string, ReactNode> = {
     listening: (data?.listening?.length ?? 0) > 0 && (
       <section className="section" key="listening">
@@ -39,6 +44,16 @@ export default function Home() {
       </section>
     ),
     on_air: <OnAir key="on_air" />,
+    top: best.length >= 5 && (
+      <section className="section" key="top">
+        <div className="section__head"><h2 className="t-h2">{t("home.topRated")}</h2></div>
+        <div className="poster-row home-top">
+          {best.map((i, n) => (
+            <div className="home-top__item" key={i.id}><span className="home-top__num" aria-hidden>{n + 1}</span><PosterCard item={i} /></div>
+          ))}
+        </div>
+      </section>
+    ),
     resume: resumeRow.length > 0 && (
       <section className="section" key="resume">
         <div className="section__head"><h2 className="t-h2">{t("home.resume")}</h2></div>
@@ -66,9 +81,13 @@ export default function Home() {
   const empty = data && data.resume.length === 0 && !data.listening?.length && nextUp.length === 0 && recent.length === 0 && !tv?.enabled;
   return (
     <div className="home">
-      <header className="home__head">
-        <h1 className="t-h1">{t("nav.home")}</h1>
-        <form className="home-search" role="search" onSubmit={search}>
+      <header className="home-bar">
+        <h1 className="sr-only">{t("nav.home")}</h1>
+        <nav className="home-bar__tabs" aria-label={t("nav.libraries")}>
+          <NavLink to="/" end>{t("home.forYou")}</NavLink>
+          {libs?.map((l) => <NavLink key={l.id} to={`/library/${l.id}`}>{l.name}</NavLink>)}
+        </nav>
+        <form className="home-bar__search" role="search" onSubmit={search}>
           <button type="submit" aria-label={t("nav.search")}><Search /></button>
           <input type="search" name="q" aria-label={t("home.search")} placeholder={t("home.search")} />
         </form>
@@ -90,7 +109,7 @@ export default function Home() {
         </Empty>
       )}
       {featured.length > 0 && <HeroStage items={featured} />}
-      {data && order.map((s) => <Fragment key={s}>{sections[s]}</Fragment>)}
+      {data && shown.map((s) => <Fragment key={s}>{sections[s]}</Fragment>)}
     </div>
   );
 }

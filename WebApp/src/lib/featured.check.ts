@@ -50,4 +50,9 @@ const rated = topRated([item("m", { community_rating: 7.2 }), item("n", { commun
 assert.deepEqual(rated.map((i) => i.id), ["n", "q", "m"]);
 assert.equal(topRated(Array.from({ length: 20 }, (_, i) => item(`t${i}`, { community_rating: i }))).length, 10);
 
+// Lo stesso film in due librerie (es. Film e Film 4K) compare una volta sola.
+assert.equal(topRated([item("f1", { title: "Madden", year: 2026, community_rating: 8 }), item("f2", { title: "Madden", year: 2026, community_rating: 8 })]).length, 1);
+
+assert.equal(pickFeaturedList([], [item("g1", { title: "Madden", year: 2026 }), item("g2", { title: "Madden", year: 2026 })], 0).length, 1);
+
 console.log("featured ok");

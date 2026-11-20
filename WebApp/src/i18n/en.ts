@@ -128,6 +128,8 @@ const en = {
   },
   home: {
     search: "Search your library",
+    forYou: "For you",
+    topRated: "Top rated new arrivals",
     loadError: "Could not load the titles.",
     listEmpty: "Your list is empty. Save a title from Home or add it to your favourites.",
     listError: "Could not update your list.",

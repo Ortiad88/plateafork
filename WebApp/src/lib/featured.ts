@@ -1,5 +1,8 @@
 import type { Item } from "../api/types";
 
+/** Lo stesso titolo in due librerie (es. Film e Film 4K) ha id diversi: si riconosce da tipo, titolo e anno. */
+const sameTitle = (i: Item) => `${i.kind}|${i.title.trim().toLowerCase()}|${i.year ?? ""}`;
+
 export interface Featured { item: Item; resume: boolean }
 
 /**
@@ -12,8 +15,8 @@ export function pickFeaturedList(resume: Item[], recent: Item[], day: number, ma
   const seen = new Set<string>();
   const take = (item: Item, isResume: boolean) => {
     const key = item.series_id ?? item.id;
-    if (out.length >= max || seen.has(item.id) || seen.has(key)) return;
-    seen.add(item.id).add(key);
+    if (out.length >= max || seen.has(item.id) || seen.has(key) || seen.has(sameTitle(item))) return;
+    seen.add(item.id).add(key).add(sameTitle(item));
     out.push({ item, resume: isResume });
   };
   const watching = resume.find((i) => i.images.backdrop);
@@ -35,7 +38,7 @@ export function slotOf(index: number, active: number, count: number): -2 | -1 | 
 export function topRated(items: Item[], limit = 10): Item[] {
   const seen = new Set<string>();
   return items
-    .filter((i) => (i.kind === "movie" || i.kind === "series") && i.community_rating != null && !seen.has(i.id) && seen.add(i.id))
+    .filter((i) => (i.kind === "movie" || i.kind === "series") && i.community_rating != null && !seen.has(sameTitle(i)) && seen.add(sameTitle(i)))
     .sort((a, b) => b.community_rating! - a.community_rating!)
     .slice(0, limit);
 }
