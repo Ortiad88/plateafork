@@ -41,6 +41,8 @@ const en = {
     collapse: "Collapse menu",
     backToTop: "Back to top",
     expand: "Expand menu",
+    openMenu: "Open menu",
+    closeMenu: "Close menu",
   },
   auth: {
     username: "Username",
@@ -118,6 +120,11 @@ const en = {
     added: "Added {date}",
     resumeAction: "Resume",
     details: "Details",
+    carousel: "Featured titles",
+    show: "Show {title}",
+    slide: "{index} of {count}",
+    previous: "Previous title",
+    next: "Next title",
   },
   home: {
     search: "Search your library",

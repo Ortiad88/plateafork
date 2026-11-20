@@ -3,7 +3,8 @@ import type { Item } from "../api/types";
 export interface Featured { item: Item; resume: boolean }
 
 /**
- * Titoli in evidenza nella Home: prima ciò che si sta guardando (se ha uno sfondo), poi film e serie aggiunti di
+ * Titoli in evidenza nella Home: prima l'ultimo titolo in corso (se ha uno sfondo; gli altri restano nella riga
+ * "Continua a guardare"), poi film e serie aggiunti di
  * recente con sfondo e locandina. L'ordine dei recenti ruota con il giorno, così resta stabile per tutta la giornata.
  */
 export function pickFeaturedList(resume: Item[], recent: Item[], day: number, max = 7): Featured[] {
@@ -15,7 +16,8 @@ export function pickFeaturedList(resume: Item[], recent: Item[], day: number, ma
     seen.add(item.id).add(key);
     out.push({ item, resume: isResume });
   };
-  for (const i of resume) if (i.images.backdrop) take(i, true);
+  const watching = resume.find((i) => i.images.backdrop);
+  if (watching) take(watching, true);
   const pool = recent.filter((i) => (i.kind === "movie" || i.kind === "series") && i.images.backdrop && i.images.poster);
   const start = pool.length ? day % pool.length : 0;
   for (let k = 0; k < pool.length; k++) take(pool[(start + k) % pool.length], false);

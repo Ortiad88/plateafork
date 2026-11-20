@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, ListVideo, Layers, PanelLeftClose, PanelLeftOpen, ArrowLeft, ArrowUp, Network, Radio } from "lucide-react";
-import { Logo, Mark, useServerName } from "./Logo";
+import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, ListVideo, Film, Tv, BookOpen, ArrowLeft, ArrowUp, Network, Radio } from "lucide-react";
+import { Logo, useServerName } from "./Logo";
 import { api, mediaUrl } from "../api/client";
 import type { Library, Page } from "../api/types";
 import { useSession } from "../session";
@@ -56,19 +56,8 @@ function AdminSubnav() {
   );
 }
 
-const COLLAPSED_KEY = "platea.sidebar.collapsed";
-
-/** Menu compresso o no: preferenza di questo browser. */
-function useCollapsed(): [boolean, () => void] {
-  const [collapsed, set] = useState(() => {
-    try { return localStorage.getItem(COLLAPSED_KEY) === "1"; } catch { return false; }
-  });
-  const toggle = () => set((c) => {
-    try { localStorage.setItem(COLLAPSED_KEY, c ? "0" : "1"); } catch { /* storage non disponibile */ }
-    return !c;
-  });
-  return [collapsed, toggle];
-}
+/** Icona di una libreria secondo il tipo di contenuto. */
+const LIB_ICON = { movies: Film, shows: Tv, audiobooks: BookOpen } as const;
 
 /** Pulsante "torna su": compare dopo un po' di scorrimento. */
 function BackToTop() {
@@ -103,53 +92,68 @@ export function Layout() {
   const isHome = pathname === "/";
   const { data: tv } = useLiveStatus();
   const serverName = useServerName();
-  const [collapsed, toggleCollapsed] = useCollapsed();
-  const link = ({ isActive }: { isActive: boolean }) => `nav__item${isActive ? " active" : ""}`;
-  // Compresso: solo icone, il nome nel tooltip e per i lettori di schermo.
-  const tip = (label: string) => (collapsed ? { title: label, "aria-label": label } : {});
+  const [open, setOpen] = useState(false);
+  const burger = useRef<HTMLButtonElement>(null);
+  // Il menu aperto si chiude cambiando pagina e con Esc (il focus torna al pulsante).
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setOpen(false); burger.current?.focus(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  const link = ({ isActive }: { isActive: boolean }) => `rail__item${isActive ? " active" : ""}`;
+  // Da chiuso il nome resta nel tooltip; da aperto è scritto accanto all'icona.
+  const tip = (label: string) => (open ? {} : { title: label });
+  const label = (text: string) => <span className="rail__label">{text}</span>;
   return (
-    <div className={`app${collapsed ? " app--collapsed" : ""}${isHome ? " app--home" : ""}`}>
-      <aside className="sidebar">
-        <div className="sidebar__logo">
-          {collapsed ? <Link to="/" className="logo" aria-label={serverName} title={serverName}><Mark /></Link> : <Logo />}
-          <button className="sidebar__toggle" onClick={toggleCollapsed} aria-expanded={!collapsed} title={t(collapsed ? "nav.expand" : "nav.collapse")} aria-label={t(collapsed ? "nav.expand" : "nav.collapse")}>
-            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+    <div className={`app${isHome ? " app--home" : ""}${open ? " app--menu" : ""}`}>
+      <div className="rail-veil" aria-hidden onClick={() => setOpen(false)} />
+      <aside id="main-menu" className={`rail${open ? " is-open" : ""}`}>
+        <div className="rail__head">
+          <button ref={burger} className="rail__burger" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="main-menu" aria-label={t(open ? "nav.closeMenu" : "nav.openMenu")} title={t(open ? "nav.closeMenu" : "nav.openMenu")}>
+            <span aria-hidden />
           </button>
+          <Link to="/" className="rail__brand" tabIndex={open ? 0 : -1}>{serverName}</Link>
         </div>
-        {inAdmin ? (
-          <Link to="/" className="nav__item" {...tip(t("nav.backHome"))}><ArrowLeft /><span className="nav__label">{t("nav.backHome")}</span></Link>
-        ) : <>
-          <nav className="nav" aria-label={t("nav.main")}>
-            <NavLink to="/" end className={link} {...tip(t("nav.home"))}><Home /><span className="nav__label">{t("nav.home")}</span></NavLink>
-            {(!isHome || collapsed) && <NavLink to="/search" className={link} {...tip(t("nav.search"))}><Search /><span className="nav__label">{t("nav.search")}</span></NavLink>}
-            {tv?.enabled && <NavLink to="/tv" className={link} {...tip(t("nav.tv"))}><Radio /><span className="nav__label">{t("nav.tv")}</span></NavLink>}
-            <NavLink to="/playlists" className={link} {...tip(t("nav.playlists"))}><ListVideo /><span className="nav__label">{t("nav.playlists")}</span></NavLink>
-          </nav>
-          <nav className="nav__group sidebar__libraries" aria-label={t("nav.libraries")}>
-            <Link to="/libraries" className="sidebar__group-title" {...tip(t("nav.libraries"))}><LibraryIcon /><span className="nav__label">{t("nav.libraries")}</span></Link>
-            {libs?.map((l) => (
-              <NavLink key={l.id} to={`/library/${l.id}`} className={link} {...tip(l.name)}>
-                <Layers />
-                <span className="nav__label">{l.name}</span>
-              </NavLink>
-            ))}
-          </nav>
-        </>}
-        {me?.is_admin && inAdmin && (
-          <nav className="nav__group" aria-label={t("nav.admin")}>
-            <span className="pl-eyebrow">{t("nav.admin")}</span>
-            {ADMIN_LINKS.map(({ to, icon: Icon, label, ...rest }) => (
-              <NavLink key={to} to={to} end={"end" in rest} className={link} {...tip(t(label))}><Icon /><span className="nav__label">{t(label)}</span></NavLink>
-            ))}
-          </nav>
-        )}
-        <div className="sidebar__foot">
-          {me?.is_admin && !inAdmin && <NavLink to="/admin" className={link} {...tip(t("nav.admin"))}><Settings /><span className="nav__label">{t("nav.admin")}</span></NavLink>}
-          <NavLink to="/account" className={link} {...tip(me?.username ?? "")}><Avatar name={me?.username ?? ""} url={me?.avatar ?? null} size={22} /><span className="nav__label">{me?.username}</span></NavLink>
-          <NavLink to="/about" className={link} {...tip(t("nav.about"))}><Info /><span className="nav__label">{t("nav.about")}</span></NavLink>
-          <button className="nav__item nav__button" {...tip(t("nav.logout"))} onClick={async () => { await logout(); nav("/login"); }}>
-            <LogOut /><span className="nav__label">{t("nav.logout")}</span>
+        <div className="rail__scroll">
+          {inAdmin ? (
+            <nav className="rail__nav" aria-label={t("nav.admin")}>
+              <Link to="/" className="rail__item" {...tip(t("nav.backHome"))}><ArrowLeft />{label(t("nav.backHome"))}</Link>
+              {me?.is_admin && ADMIN_LINKS.map(({ to, icon: Icon, label: key, ...rest }) => (
+                <NavLink key={to} to={to} end={"end" in rest} className={link} {...tip(t(key))}><Icon />{label(t(key))}</NavLink>
+              ))}
+            </nav>
+          ) : <>
+            <nav className="rail__nav" aria-label={t("nav.main")}>
+              <NavLink to="/" end className={link} {...tip(t("nav.home"))}><Home />{label(t("nav.home"))}</NavLink>
+              <NavLink to="/search" className={link} {...tip(t("nav.search"))}><Search />{label(t("nav.search"))}</NavLink>
+              {tv?.enabled && <NavLink to="/tv" className={link} {...tip(t("nav.tv"))}><Radio />{label(t("nav.tv"))}</NavLink>}
+              <NavLink to="/playlists" className={link} {...tip(t("nav.playlists"))}><ListVideo />{label(t("nav.playlists"))}</NavLink>
+            </nav>
+            {!!libs?.length && (
+              <nav className="rail__nav rail__libs" aria-label={t("nav.libraries")}>
+                <span className="rail__heading" aria-hidden>{t("nav.libraries")}</span>
+                {libs.map((l) => {
+                  const Icon = LIB_ICON[l.kind] ?? LibraryIcon;
+                  return <NavLink key={l.id} to={`/library/${l.id}`} className={link} {...tip(l.name)}><Icon />{label(l.name)}</NavLink>;
+                })}
+              </nav>
+            )}
+          </>}
+        </div>
+        <div className="rail__foot">
+          {me?.is_admin && !inAdmin && <NavLink to="/admin" className={link} {...tip(t("nav.admin"))}><Settings />{label(t("nav.admin"))}</NavLink>}
+          <NavLink to="/about" className={({ isActive }) => `rail__item rail__extra${isActive ? " active" : ""}`} tabIndex={open ? 0 : -1}><Info />{label(t("nav.about"))}</NavLink>
+          <button className="rail__item rail__extra" tabIndex={open ? 0 : -1} onClick={async () => { await logout(); nav("/login"); }}>
+            <LogOut />{label(t("nav.logout"))}
           </button>
+          <NavLink to="/account" className={({ isActive }) => `rail__me${isActive ? " active" : ""}`} {...tip(me?.username ?? "")}>
+            <Avatar name={me?.username ?? ""} url={me?.avatar ?? null} size={40} />
+            <span className="rail__label"><b>{me?.username}</b><small>{t(me?.is_admin ? "account.roleAdmin" : "account.roleUser")}</small></span>
+          </NavLink>
         </div>
       </aside>
       <div className="app__content">

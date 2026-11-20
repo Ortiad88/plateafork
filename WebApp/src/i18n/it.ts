@@ -42,6 +42,8 @@ const it = {
     collapse: "Comprimi il menu",
     backToTop: "Torna su",
     expand: "Espandi il menu",
+    openMenu: "Apri il menu",
+    closeMenu: "Chiudi il menu",
   },
   auth: {
     username: "Nome utente",
@@ -119,6 +121,11 @@ const it = {
     added: "Aggiunto il {date}",
     resumeAction: "Riprendi",
     details: "Dettagli",
+    carousel: "Titoli in evidenza",
+    show: "Mostra {title}",
+    slide: "{index} di {count}",
+    previous: "Titolo precedente",
+    next: "Titolo successivo",
   },
   home: {
     search: "Cerca nella libreria",

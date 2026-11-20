@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { api } from "../api/client";
 import type { Home as HomeData } from "../api/types";
 import { PosterCard, PosterSkeleton } from "../components/PosterCard";
-import { Hero } from "../components/Hero";
+import { HeroStage } from "../components/Hero";
 import { pickFeaturedList } from "../lib/featured";
 import { Alert, Empty } from "../components/ui";
 import { useSession } from "../session";
@@ -28,8 +28,8 @@ export default function Home() {
   const resume = order.includes("resume") ? data?.resume ?? [] : [];
   const nextUp = data?.next_up ?? [];
   const recent = data?.recent.filter((r) => r.items.length > 0) ?? [];
-  const featured = pickFeaturedList(resume, recent.flatMap((r) => r.items), Math.floor(Date.now() / 86_400_000))[0];
-  const resumeRow = resume.filter((i) => !(featured?.resume && i.id === featured.item.id));
+  const featured = pickFeaturedList(resume, recent.flatMap((r) => r.items), Math.floor(Date.now() / 86_400_000));
+  const resumeRow = resume.filter((i) => !featured.some((f) => f.resume && f.item.id === i.id));
   const { data: tv } = useLiveStatus();
   const sections: Record<string, ReactNode> = {
     listening: (data?.listening?.length ?? 0) > 0 && (
@@ -89,7 +89,7 @@ export default function Home() {
           {me?.is_admin ? t("home.emptyAdmin") : t("home.empty")}
         </Empty>
       )}
-      {featured && <Hero key={featured.item.id} item={featured.item} resume={featured.resume} />}
+      {featured.length > 0 && <HeroStage items={featured} />}
       {data && order.map((s) => <Fragment key={s}>{sections[s]}</Fragment>)}
     </div>
   );

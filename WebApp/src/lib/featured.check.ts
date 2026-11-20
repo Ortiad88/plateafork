@@ -31,6 +31,8 @@ assert.equal(new Set(list.map((f) => f.item.id)).size, list.length, "nessun dopp
 assert.deepEqual(pickFeaturedList([], recent, 5).map((f) => f.item.id), pickFeaturedList([], recent, 5).map((f) => f.item.id));
 assert.notDeepEqual(pickFeaturedList([], recent, 5).map((f) => f.item.id), pickFeaturedList([], recent, 6).map((f) => f.item.id));
 assert.equal(pickFeaturedList([], recent, 0, 3).length, 3);
+// Solo il primo titolo in corso entra nell'hero: gli altri restano nella riga "Continua a guardare".
+assert.equal(pickFeaturedList([item("r1"), item("r2")], recent, 0).filter((f) => f.resume).length, 1);
 // Resume senza sfondo ignorato.
 assert.equal(pickFeaturedList([item("x", { images: { poster: "p", poster_color: null, backdrop: null, still: null } })], [], 0).length, 0);
 
