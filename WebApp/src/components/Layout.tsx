@@ -149,6 +149,7 @@ export function Layout() {
             </nav>
           ) : <>
             <nav className="rail__nav" aria-label={t("nav.main")}>
+              <NavLink to="/search" className={link} {...tip(t("nav.search"))}><Search />{label(t("nav.search"))}</NavLink>
               {tv?.enabled && <NavLink to="/tv" className={link} {...tip(t("nav.tv"))}><Radio />{label(t("nav.tv"))}</NavLink>}
               <NavLink to="/playlists" className={link} {...tip(t("nav.playlists"))}><ListVideo />{label(t("nav.playlists"))}</NavLink>
             </nav>
