@@ -4,9 +4,9 @@ Questo file è la memoria del progetto tra una sessione e l'altra. Va aggiornato
 Se la sessione si interrompe, alla ripresa ("continua") si riparte da qui: leggere **Dove sono arrivato** e **Prossimi passi**.
 Le note sull'installazione dell'utente (mount, porte, librerie) stanno in `PROGRESS.local.md`, non versionato: leggerlo insieme a questo.
 
-## Fork — integrazione upstream (0.1.23 il 20/11/2026)
+## Fork — integrazione upstream (0.1.24 il 21/11/2026)
 
-- Integrato upstream fino al commit b26441f (0.1.23). Il fork differisce da upstream solo per la WebApp (grafica). Server, autenticazione, streaming, app Android e script allineati al progetto originale.
+- Integrato upstream fino al commit bc01ff2 (0.1.24). Il fork differisce da upstream solo per la WebApp (grafica). Server, autenticazione, streaming, app Android e script allineati al progetto originale.
 - Conservato il tema blu-viola e il layout del fork. Audiolibri e Live TV usano le funzioni upstream.
 - Conservata la regola Git per i fine riga LF delle migrazioni SQLite.
 - Home "Vetro" (20/11/2026): hero a tutto schermo con carosello 3D dei titoli in evidenza, barra laterale in vetro con menu hamburger, barra delle librerie, righe in vetro e "Novità più votate". App solo scura. Progetto e piano in `docs/superpowers/`.
@@ -483,6 +483,19 @@ Aggiornati il 15/11/2026. Stato dell'installazione dell'utente: in `PROGRESS.loc
 - Nessuno in sospeso dai punti 1–4.
 
 ## Registro
+
+- 2026-11-20 — **0.1.24**: statistiche delle librerie (Amministrazione › Librerie › Statistiche,
+  `/admin/libraries/stats`; API `GET /api/v1/libraries/stats`, solo admin). Riepilogo (TB, durata, film, serie,
+  audiolibri, quota 4K/HDR, HEVC/AV1, bitrate medio, riproduzioni), confronto tra librerie (barre + tabella),
+  composizione per libreria (risoluzione, codec video/audio, HDR, canali, contenitore, associazione metadati),
+  dettaglio filtrabile per libreria (crescita cumulata e mensile per data dei file, decenni, bitrate, lingue audio e
+  sottotitoli, generi, voti, titoli più pesanti, stato dei file). Server: una passata in streaming su `media_files`
+  (primo flusso video/audio con sottoquery) + poche GROUP BY; risultato in memoria 10 minuti (`?refresh=true` per
+  ricalcolare), timeout 180 s. Misurato su copia del DB (393k file, 1,5M flussi): ~9 s il primo calcolo, poi 3 ms.
+  Negli audiolibri il flusso video (copertina) non conta come video. Grafici in `components/StatCharts.tsx`,
+  palette `--chart-1…8` + `--chart-other` (chiaro e scuro). Provato con Playwright: desktop scuro/chiaro e 390 px.
+  Nota: `platea <qualsiasi cosa diversa da reset-password>` avvia un secondo server (nel container rimette in coda i
+  lavori "in corso"): non usarlo per `--help`.
 
 - 2026-11-20 — **0.1.23**: in Jellyfin per Android TV toccare un attore non apriva nulla: `/Items/<persona>`
   rispondeva 404. Ora c'è la scheda della persona (`person_dto`: nome, foto, TMDB) e `/Items` filtra per `PersonIds`

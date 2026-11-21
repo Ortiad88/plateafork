@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, RefreshCw, Pencil, Trash2, X, Ellipsis, Layers, Check, Clock, CircleAlert, ArrowRight } from "lucide-react";
+import { Plus, RefreshCw, Pencil, Trash2, X, Ellipsis, Layers, Check, Clock, CircleAlert, ArrowRight, BarChart3 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api, ApiError } from "../../api/client";
 import type { JobProgress, Library, Overview, Page } from "../../api/types";
@@ -117,7 +117,8 @@ export default function Libraries() {
     <div className="stack-lg admin-library">
       <div className="page-head" style={{ marginBottom: 0 }}>
         <h1 className="t-h1">{t("admin.libraries.title")}</h1>
-        <div className="row">
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <Link to="/admin/libraries/stats" className="pl-btn pl-btn--secondary"><BarChart3 />{t("admin.stats.button")}</Link>
           <button className="pl-btn pl-btn--secondary" disabled={scanPending} onClick={() => scan()}><RefreshCw />{t("admin.libraries.scanAll")}</button>
           <button className="pl-btn pl-btn--primary" onClick={() => setEdit("new")}><Plus />{t("admin.libraries.add")}</button>
         </div>
