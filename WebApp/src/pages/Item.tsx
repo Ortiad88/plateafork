@@ -372,7 +372,7 @@ export default function ItemPage() {
           </div>
           <div className="detail__info">
             {item.series_title && item.series_id && <Link to={`/item/${item.series_id}`} className="t-label">{item.series_title}</Link>}
-            <h1 className="t-display">{item.images.logo && item.kind !== "episode" ? <img className="detail__logo" src={imageUrl(item.images.logo, 500)} alt={item.title} /> : item.title}</h1>
+            <h1 className="t-display">{item.images.logo && item.kind !== "episode" ? <img className="detail__logo" src={imageUrl(item.images.logo)} alt={item.title} /> : item.title}</h1>
             {meta.length > 0 && <p className="detail__meta">{meta.join(" · ")}</p>}
             {item.genres.length > 0 && <div className="chips">{item.genres.map((g) => <Link key={g} to={`/browse?genre=${encodeURIComponent(g)}`} className="chip-link"><Badge>{g}</Badge></Link>)}</div>}
             {item.studios.length > 0 && item.kind !== "episode" && (

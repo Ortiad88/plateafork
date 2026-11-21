@@ -205,7 +205,7 @@ function HeroBody({ item, resume }: { item: Item; resume: boolean }) {
     <div className="stage__body">
       <div className="stage__eyebrow"><i aria-hidden />{eyebrow.filter(Boolean).join(" · ")}</div>
       {d?.images.logo && logoOk
-        ? <img className="stage__logo" src={imageUrl(d.images.logo, 600)} alt={title} onError={() => setLogoOk(false)} />
+        ? <img className="stage__logo" src={imageUrl(d.images.logo)} alt={title} onError={() => setLogoOk(false)} />
         : <h2 className="stage__title">{title}</h2>}
       <div className="stage__meta">
         {meta.map((m, i) => <span key={i}>{m}</span>)}

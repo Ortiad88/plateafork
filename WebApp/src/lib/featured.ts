@@ -42,3 +42,23 @@ export function topRated(items: Item[], limit = 10): Item[] {
     .sort((a, b) => b.community_rating! - a.community_rating!)
     .slice(0, limit);
 }
+
+/**
+ * Episodi aggiunti di recente → una scheda per serie (la locandina è già quella della serie), nell'ordine in cui
+ * compare il primo episodio. I dati di visione dell'episodio non passano alla serie.
+ */
+export function seriesCards(episodes: Item[]): Item[] {
+  const seen = new Set<string>();
+  const out: Item[] = [];
+  for (const e of episodes) {
+    if (!e.series_id || seen.has(e.series_id)) continue;
+    seen.add(e.series_id);
+    out.push({
+      ...e, id: e.series_id, kind: "series", title: e.series_title ?? e.title, parent_id: null, series_id: null, series_title: null,
+      index_number: null, parent_index_number: null, overview: null, runtime_ms: null, child_count: null,
+      images: { ...e.images, still: null },
+      user_data: { position_ms: 0, played: false, play_count: 0, favorite: false, last_played_at: null },
+    });
+  }
+  return out;
+}

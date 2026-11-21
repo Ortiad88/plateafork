@@ -3,6 +3,8 @@ import type { Messages } from "./index";
 
 const en = {
   common: {
+    previous: "Previous",
+    next: "Next",
     retry: "Retry",
     loading: "Loading…",
     all: "All",
@@ -26,6 +28,7 @@ const en = {
     transcode: "Transcode",
   },
   nav: {
+    moreBelow: "More items below",
     main: "Main navigation",
     home: "Home",
     backHome: "Back to home",
@@ -127,6 +130,8 @@ const en = {
     next: "Next title",
   },
   home: {
+    searchEmpty: "No results",
+    searchAll: "All results for “{q}”",
     search: "Search your library",
     forYou: "For you",
     topRated: "Top rated new arrivals",

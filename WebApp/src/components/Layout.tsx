@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, ListVideo, Film, Tv, BookOpen, ArrowLeft, ArrowUp, Network, Radio } from "lucide-react";
+import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, ListVideo, Film, Tv, BookOpen, ArrowLeft, ArrowUp, ChevronDown, Network, Radio } from "lucide-react";
 import { Logo, useServerName } from "./Logo";
 import { api, mediaUrl } from "../api/client";
 import type { Library, Page } from "../api/types";
@@ -94,6 +94,19 @@ export function Layout() {
   const serverName = useServerName();
   const [open, setOpen] = useState(false);
   const burger = useRef<HTMLButtonElement>(null);
+  // Se le voci non stanno tutte, in fondo compare un invito a scorrere ("ce n'è altre sotto").
+  const scroller = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const update = () => setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 6);
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => { el.removeEventListener("scroll", update); ro.disconnect(); };
+  }, [libs, inAdmin, open]);
   // Il menu aperto si chiude cambiando pagina e con Esc (il focus torna al pulsante).
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
@@ -118,7 +131,8 @@ export function Layout() {
           </button>
           <Link to="/" className="rail__brand" tabIndex={open ? 0 : -1}>{serverName}</Link>
         </div>
-        <div className="rail__scroll">
+        <div className={`rail__scrollbox${more ? " has-more" : ""}`}>
+        <div ref={scroller} className="rail__scroll">
           {inAdmin ? (
             <nav className="rail__nav" aria-label={t("nav.admin")}>
               <Link to="/" className="rail__item" {...tip(t("nav.backHome"))}><ArrowLeft />{label(t("nav.backHome"))}</Link>
@@ -143,6 +157,13 @@ export function Layout() {
               </nav>
             )}
           </>}
+        </div>
+        {more && (
+          <button type="button" className="rail__more" aria-label={t("nav.moreBelow")} title={t("nav.moreBelow")}
+            onClick={() => scroller.current?.scrollBy({ top: scroller.current.clientHeight * 0.7, behavior: "smooth" })}>
+            <ChevronDown />
+          </button>
+        )}
         </div>
         <div className="rail__foot">
           {me?.is_admin && !inAdmin && <NavLink to="/admin" className={link} {...tip(t("nav.admin"))}><Settings />{label(t("nav.admin"))}</NavLink>}

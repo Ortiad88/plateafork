@@ -4,6 +4,8 @@
  */
 const it = {
   common: {
+    previous: "Precedenti",
+    next: "Successivi",
     retry: "Riprova",
     loading: "Caricamento…",
     all: "Tutti",
@@ -27,6 +29,7 @@ const it = {
     transcode: "Transcodifica",
   },
   nav: {
+    moreBelow: "Altre voci sotto",
     main: "Navigazione principale",
     home: "Home",
     backHome: "Torna alla home",
@@ -128,6 +131,8 @@ const it = {
     next: "Titolo successivo",
   },
   home: {
+    searchEmpty: "Nessun risultato",
+    searchAll: "Tutti i risultati per «{q}»",
     search: "Cerca nella libreria",
     forYou: "Per te",
     topRated: "Novità più votate",

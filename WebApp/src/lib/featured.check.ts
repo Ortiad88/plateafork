@@ -1,7 +1,7 @@
 // Controllo della logica dei titoli in evidenza: `node WebApp/src/lib/featured.check.ts`.
 import assert from "node:assert/strict";
 import type { Item } from "../api/types.ts";
-import { pickFeaturedList, slotOf, topRated } from "./featured.ts";
+import { pickFeaturedList, seriesCards, slotOf, topRated } from "./featured.ts";
 
 const item = (id: string, over: Partial<Item> = {}): Item => ({
   id, library_id: "l", kind: "movie", title: id, original_title: null, year: 2024, index_number: null, index_end: null,
@@ -54,5 +54,19 @@ assert.equal(topRated(Array.from({ length: 20 }, (_, i) => item(`t${i}`, { commu
 assert.equal(topRated([item("f1", { title: "Madden", year: 2026, community_rating: 8 }), item("f2", { title: "Madden", year: 2026, community_rating: 8 })]).length, 1);
 
 assert.equal(pickFeaturedList([], [item("g1", { title: "Madden", year: 2026 }), item("g2", { title: "Madden", year: 2026 })], 0).length, 1);
+
+// Aggiunti di recente nelle librerie di serie: una scheda per serie, con titolo e id della serie, nell'ordine del primo episodio.
+const eps = [
+  item("e1", { kind: "episode", series_id: "s1", series_title: "Sette cavalieri", title: "Ep 3", user_data: { position_ms: 500, played: true, play_count: 1, favorite: false, last_played_at: 1 } }),
+  item("e2", { kind: "episode", series_id: "s2", series_title: "Frieren", title: "Ep 1" }),
+  item("e3", { kind: "episode", series_id: "s1", series_title: "Sette cavalieri", title: "Ep 2" }),
+  item("e4", { kind: "episode", series_id: null, series_title: null, title: "Orfano" }),
+];
+const cards = seriesCards(eps);
+assert.deepEqual(cards.map((c) => c.id), ["s1", "s2"]);
+assert.equal(cards[0].title, "Sette cavalieri");
+assert.equal(cards[0].kind, "series");
+assert.equal(cards[0].user_data.played, false, "nessun segno di 'visto' ereditato dall'episodio");
+assert.equal(cards[0].user_data.position_ms, 0, "nessuna barra di avanzamento dell'episodio");
 
 console.log("featured ok");
