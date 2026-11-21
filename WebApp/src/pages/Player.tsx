@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import type Hls from "hls.js";
-import { ArrowLeft, Play, Pause, RotateCcw, RotateCw, Maximize, Minimize, Volume2, VolumeX, Captions, Settings2, Info, SkipForward, ListOrdered, Cast, Airplay } from "lucide-react";
+import { ArrowLeft, Play, Pause, RotateCcw, RotateCw, Maximize, Minimize, Volume2, VolumeX, Captions, Settings2, Info, SkipForward, ListOrdered, Cast, Airplay, X } from "lucide-react";
 import { api, ApiError, getToken, imageUrl, mediaUrl, serverUrl } from "../api/client";
 import { castContext, castLoad, castProfile, loadCast } from "../lib/cast";
 import type { ItemDetail, Item, PlaybackInfo, PlaylistDetail, Trickplay } from "../api/types";
@@ -61,7 +61,7 @@ export default function Player() {
   const back = prefs.skip_back_seconds;
   const fwd = prefs.skip_forward_seconds;
   // Conto alla rovescia verso la voce successiva (episodio o playlist).
-  const [upNext, setUpNext] = useState<{ id: string; url: string; title: string; left: number } | null>(null);
+  const [upNext, setUpNext] = useState<{ id: string; url: string; title: string; image?: string | null; left: number } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const sessionRef = useRef<string | null>(null);
@@ -85,6 +85,8 @@ export default function Player() {
   const [time, setTime] = useState(0);
   const [buffered, setBuffered] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [trackTab, setTrackTab] = useState<"audio" | "subs">("audio");
   // Casting: AirPlay (Safari) e Google Cast (Chrome). Durante il casting i comandi guidano il televisore.
   const [airplay, setAirplay] = useState(false);
   const [castReady, setCastReady] = useState(false);
@@ -95,6 +97,8 @@ export default function Player() {
   const remoteRef = useRef<{ player: any; controller: any } | null>(null);
   const [visible, setVisible] = useState(true);
   const [panel, setPanel] = useState<Panel>(null);
+  const panelRef = useRef<Panel>(null);
+  panelRef.current = panel;
   const [fullscreen, setFullscreen] = useState(false);
   const [subIndex, setSubIndex] = useState<number | null>(null);
   const [quality, setQuality] = useState<number | null>(readQuality);
@@ -440,7 +444,7 @@ export default function Player() {
   const poke = useCallback(() => {
     setVisible(true);
     window.clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(() => { if (videoRef.current && !videoRef.current.paused) { setVisible(false); setPanel(null); } }, 3000);
+    hideTimer.current = window.setTimeout(() => { if (videoRef.current && !videoRef.current.paused && !panelRef.current) { setVisible(false); } }, 3000);
   }, []);
 
   const seekTo = useCallback((sec: number) => {
@@ -533,7 +537,8 @@ export default function Player() {
     v?.addEventListener("webkitbeginfullscreen", onBegin);
     v?.addEventListener("webkitendfullscreen", onEnd);
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+      if (e.key === "Escape" && panelRef.current) { e.preventDefault(); setPanel(null); poke(); return; }
+      if ((e.target as HTMLElement)?.closest("input, button, select, textarea")) return;
       if (e.key === " " || e.key === "k") { e.preventDefault(); togglePlay(); }
       else if (e.key === "ArrowLeft" || e.key === "j") skip(-back);
       else if (e.key === "ArrowRight" || e.key === "l") skip(fwd);
@@ -583,15 +588,15 @@ export default function Player() {
   // Dentro una playlist (?pl=…&i=…) la voce successiva viene dalla playlist; altrimenti l'episodio successivo.
   const playlistId = search.get("pl");
   const playlistIndex = Number(search.get("i") ?? "0");
-  const findNext = async (): Promise<{ id: string; url: string; title: string } | null> => {
+  const findNext = async (): Promise<{ id: string; url: string; title: string; image?: string | null } | null> => {
     if (playlistId) {
       const pl = await api<PlaylistDetail>(`/api/v1/playlists/${playlistId}`);
       const n = pl.items[playlistIndex + 1];
-      return n ? { id: n.id, url: `/play/${n.id}?pl=${playlistId}&i=${playlistIndex + 1}`, title: n.kind === "episode" ? `${n.series_title ?? ""} · ${n.title}` : n.title } : null;
+      return n ? { id: n.id, url: `/play/${n.id}?pl=${playlistId}&i=${playlistIndex + 1}`, image: n.images.still ?? n.images.backdrop ?? n.images.poster, title: n.kind === "episode" ? `${n.series_title ?? ""} · ${n.title}` : n.title } : null;
     }
     if (item?.kind !== "episode") return null;
     const r = await api<{ item: Item | null }>(`/api/v1/items/${item.id}/next`);
-    return r.item ? { id: r.item.id, url: `/play/${r.item.id}`, title: `S${r.item.parent_index_number} · E${r.item.index_number} · ${r.item.title}` } : null;
+    return r.item ? { id: r.item.id, url: `/play/${r.item.id}`, image: r.item.images.still ?? r.item.images.backdrop ?? r.item.images.poster, title: `S${r.item.parent_index_number} · E${r.item.index_number} · ${r.item.title}` } : null;
   };
   const goNext = async () => {
     const n = await findNext();
@@ -644,6 +649,9 @@ export default function Player() {
 
   const shown = dragging ?? time;
   const reason = info?.reasons[0];
+  const sourceFile = item?.files?.find((file) => file.id === (info?.file_id ?? fileParam));
+  const sourceVideo = sourceFile?.video[0];
+  const sourceAudio = info?.audio_tracks.find((audio) => audio.index === info.audio_index);
   const title = item?.kind === "episode" ? item.series_title : item?.title;
   const subtitleLine = item?.kind === "episode" ? `S${item.parent_index_number} · E${item.index_number} · ${item.title}` : item?.year ? String(item.year) : "";
 
@@ -651,6 +659,7 @@ export default function Player() {
     <div className={`player player--sub-${prefs.subtitle_size}${prefs.subtitle_background ? " player--sub-bg" : ""}`} onPointerMove={(e) => e.pointerType === "mouse" && poke()}>
       <video
         ref={videoRef}
+        poster={imageUrl(item?.images.still ?? item?.images.backdrop, 1280) ?? undefined}
         playsInline
         x-webkit-airplay="allow"
         style={casting ? { visibility: "hidden" } : undefined}
@@ -663,6 +672,7 @@ export default function Player() {
           if (!v.error && !v.paused && v.readyState >= 3) playedRef.current = v.currentTime;
         }}
         onProgress={(e) => { const b = e.currentTarget.buffered; if (b.length) setBuffered(b.end(b.length - 1)); }}
+        onVolumeChange={(e) => { setVolume(e.currentTarget.volume); setMuted(e.currentTarget.muted); }}
         onEnded={onEnded}
         onError={onVideoError}
       />
@@ -673,15 +683,21 @@ export default function Player() {
             <div className="t-h3">{title}</div>
             {subtitleLine && <div className="t-small" style={{ color: "#a2a9b4" }}>{subtitleLine}</div>}
           </div>
-          {info && <MethodBadge method={info.method} reason={reason} />}
+          <div className="player__source">
+            {!!sourceVideo?.width && <span>{sourceVideo.width >= 3800 ? "4K" : sourceVideo.width >= 1900 ? "1080p" : `${sourceVideo.height}p`}</span>}
+            {sourceVideo?.hdr && <span>{sourceVideo.hdr.toLowerCase().includes("dovi") ? "Dolby Vision" : sourceVideo.hdr.toUpperCase()}</span>}
+            {sourceAudio && <span>{sourceAudio.channels > 2 ? `${sourceAudio.channels - 1}.1` : `${sourceAudio.channels}.0`}</span>}
+          </div>
+          {airplay && <button className="player__btn" onClick={showAirplay} aria-label={t("player.airplay")}><Airplay /></button>}
+          {(castReady || casting) && <button className={`player__btn${casting ? " is-active" : ""}`} onClick={() => castContext()?.requestSession().catch(() => undefined)} aria-label={t("player.cast")}><Cast /></button>}
         </div>
 
         {!error && <div className="player__center" onPointerUp={onSurfacePointer}>
-          <button className="player__btn player__btn--big player__hide-sm" onClick={() => skip(-back)} aria-label={t("player.backN", { s: back })}><RotateCcw /></button>
-          <button className="pl-btn pl-btn--play" style={{ width: 72, height: 72 }} onClick={togglePlay} aria-label={playing ? t("player.pause") : t("player.play")}>
+          <button className="player__btn player__btn--big" onClick={() => skip(-back)} aria-label={t("player.backN", { s: back })}><RotateCcw /><span className="player__skip-label">{back}</span></button>
+          <button className="pl-btn pl-btn--play player__main-play" onClick={togglePlay} aria-label={playing ? t("player.pause") : t("player.play")}>
             {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
           </button>
-          <button className="player__btn player__btn--big player__hide-sm" onClick={() => skip(fwd)} aria-label={t("player.forwardN", { s: fwd })}><RotateCw /></button>
+          <button className="player__btn player__btn--big" onClick={() => skip(fwd)} aria-label={t("player.forwardN", { s: fwd })}><RotateCw /><span className="player__skip-label">{fwd}</span></button>
         </div>}
 
         <div className="player__bottom">
@@ -712,18 +728,19 @@ export default function Player() {
             )}
           </div>
           <div className="player__controls">
+            <button className="player__btn player__dock-play" onClick={togglePlay} aria-label={playing ? t("player.pause") : t("player.play")}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</button>
+            <button className="player__btn player__desktop-skip" onClick={() => skip(-back)} aria-label={t("player.backN", { s: back })}><RotateCcw /></button>
+            <button className="player__btn player__desktop-skip" onClick={() => skip(fwd)} aria-label={t("player.forwardN", { s: fwd })}><RotateCw /></button>
             <span className="player__time">{clock(shown * 1000)} / {clock(duration * 1000)}</span>
             <span className="spacer" />
+            <span className="player__remaining">-{clock(Math.max(0, duration - shown) * 1000)}</span>
             <button className="player__btn" onClick={() => { const v = videoRef.current; if (v) { v.muted = !v.muted; setMuted(v.muted); } }} aria-label={muted ? t("player.unmute") : t("player.mute")}>{muted ? <VolumeX /> : <Volume2 />}</button>
+            <input className="player__volume" type="range" min="0" max="1" step="0.01" value={muted ? 0 : volume} aria-label={t("player.volume")} onChange={(e) => { const v = videoRef.current; if (v) { v.volume = Number(e.target.value); v.muted = false; setVolume(v.volume); setMuted(false); } }} />
             {(item?.kind === "episode" || playlistId) && <button className="player__btn" onClick={goNext} aria-label={t("player.next")}><SkipForward /></button>}
-            {chapters && chapters.length > 1 && <button className="player__btn" onClick={() => setPanel(panel === "chapters" ? null : "chapters")} aria-label={t("player.chapters")}><ListOrdered /></button>}
-            <button className="player__btn" onClick={() => setPanel(panel === "subs" ? null : "subs")} aria-label={t("player.subtitlesAudio")}><Captions /></button>
-            <button className="player__btn" onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-label={t("player.quality")}><Settings2 /></button>
-            <button className="player__btn" onClick={() => setPanel(panel === "info" ? null : "info")} aria-label={t("player.info")}><Info /></button>
-            {airplay && <button className="player__btn" onClick={showAirplay} aria-label={t("player.airplay")} title={t("player.airplay")}><Airplay /></button>}
-            {(castReady || casting) && (
-              <button className={`player__btn${casting ? " is-active" : ""}`} onClick={() => castContext()?.requestSession().catch(() => undefined)} aria-label={t("player.cast")} title={t("player.cast")}><Cast /></button>
-            )}
+            {chapters && chapters.length > 1 && <button className="player__btn" onClick={() => setPanel(panel === "chapters" ? null : "chapters")} aria-expanded={panel === "chapters"} aria-controls="player-options" aria-label={t("player.chapters")}><ListOrdered /></button>}
+            <button className="player__btn" onClick={() => setPanel(panel === "subs" ? null : "subs")} aria-expanded={panel === "subs"} aria-controls="player-options" aria-label={t("player.subtitlesAudio")}><Captions /></button>
+            <button className="player__btn" onClick={() => setPanel(panel === "settings" ? null : "settings")} aria-expanded={panel === "settings"} aria-controls="player-options" aria-label={t("player.quality")}><Settings2 /></button>
+            <button className="player__btn" onClick={() => setPanel(panel === "info" ? null : "info")} aria-expanded={panel === "info"} aria-controls="player-options" aria-label={t("player.info")}><Info /></button>
             <button className="player__btn" onClick={toggleFs} aria-label={t("player.fullscreen")}>{fullscreen ? <Minimize /> : <Maximize />}</button>
           </div>
         </div>
@@ -731,6 +748,7 @@ export default function Player() {
 
       {upNext && (
         <div className="player__upnext" role="status">
+          {upNext.image && <img className="player__upnext-image" src={imageUrl(upNext.image, 480)!} alt="" />}
           <div className="t-small muted">{t("player.upNextIn", { s: upNext.left })}</div>
           <div className="t-label">{upNext.title}</div>
           <div className="row" style={{ marginTop: 8 }}>
@@ -743,7 +761,8 @@ export default function Player() {
       {seekHint && <div className="player__seek-hint" style={seekHint.side === "left" ? { left: "15%" } : { right: "15%" }}>{seekHint.text}</div>}
 
       {panel === "chapters" && chapters && (
-        <div className="player__panel">
+        <div className="player__panel" id="player-options" role="region">
+          <button className="player__panel-close" onClick={() => setPanel(null)} aria-label={t("common.close")}><X /></button>
           <h4>{t("player.chapters")}</h4>
           {chapters.map((c, i) => {
             const next = chapters[i + 1]?.start_ms ?? (duration * 1000);
@@ -759,7 +778,13 @@ export default function Player() {
       )}
 
       {panel === "subs" && info && (
-        <div className="player__panel">
+        <div className="player__panel" id="player-options" role="region">
+          <button className="player__panel-close" onClick={() => setPanel(null)} aria-label={t("common.close")}><X /></button>
+          <div className="player__tabs" role="group" aria-label={t("player.subtitlesAudio")}>
+            <button aria-pressed={trackTab === "audio"} onClick={() => setTrackTab("audio")}>{t("item.audio")}</button>
+            <button aria-pressed={trackTab === "subs"} onClick={() => setTrackTab("subs")}>{t("item.subtitles")}</button>
+          </div>
+          <div hidden={trackTab !== "subs"}>
           <h4>{t("item.subtitles")}</h4>
           <button className={subIndex === null ? "active" : ""} onClick={() => { setSubIndex(null); rememberTracks(info.audio_index, null); }}>{t("player.off")}</button>
           {info.subtitles.map((s) => (
@@ -777,7 +802,9 @@ export default function Player() {
               <span className="t-mono-sm" style={{ color: "#808893" }}>{s.codec.replace("hdmv_pgs_subtitle", "pgs").toUpperCase()}{s.forced ? ` · ${t("item.forced")}` : ""}</span>
             </button>
           ))}
-          {info.audio_tracks.length > 1 && (
+          </div>
+          <div hidden={trackTab !== "audio"}>
+          {info.audio_tracks.length > 0 && (
             <>
               <h4>{t("item.audio")}</h4>
               {info.audio_tracks.map((a) => (
@@ -788,11 +815,13 @@ export default function Player() {
               ))}
             </>
           )}
+          </div>
         </div>
       )}
 
       {panel === "settings" && (
-        <div className="player__panel">
+        <div className="player__panel" id="player-options" role="region">
+          <button className="player__panel-close" onClick={() => setPanel(null)} aria-label={t("common.close")}><X /></button>
           <h4>{t("player.quality")}</h4>
           <button className={quality === null ? "active" : ""} onClick={() => {
             setQuality(null);
@@ -815,7 +844,9 @@ export default function Player() {
       )}
 
       {panel === "info" && info && (
-        <div className="player__panel" style={{ padding: 16 }}>
+        <div className="player__panel" id="player-options" role="region" style={{ padding: 16 }}>
+          <button className="player__panel-close" onClick={() => setPanel(null)} aria-label={t("common.close")}><X /></button>
+          <h4>{t("player.info")}</h4>
           <div className="stack" style={{ gap: 8 }}>
             <MethodBadge method={info.method} reason={reason} />
             <div className="t-mono" style={{ color: "#a2a9b4" }}>{info.chain}</div>

@@ -904,3 +904,67 @@ a.title__eyebrow:hover { background: rgba(40, 60, 96, 0.6); }
   .catalogue__controls .catalogue__search { flex-basis: 100%; }
   .catalogue__controls .lib-toolbar__filters { flex: 1; }
 }
+/* Glass player: the video keeps its original aspect ratio and playback pipeline. */
+.player__ui { background: linear-gradient(180deg,#030914b8,transparent 22%,transparent 58%,#030914b8); }
+.player__top { padding: max(28px,env(safe-area-inset-top)) 34px 0; gap: 14px; }
+.player__top > .player__btn { border: 1px solid #b1d3ff26; border-radius: 17px; background: #10203780; backdrop-filter: blur(24px); }
+.player__title .t-h3 { font-size: 20px; letter-spacing: -.04em; }
+.player__source { display: flex; align-items: center; border: 1px solid #b1d3ff26; border-radius: 14px; background: #10203780; backdrop-filter: blur(24px); }
+.player__source:empty { display:none; }
+.player__source span { padding: 11px 12px; font-size: 11px; font-weight: 650; white-space: nowrap; }
+.player__source span + span { border-left: 1px solid #b1d3ff26; }
+.player__center { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); gap:26px; }
+.player__main-play { width:86px; height:86px; border:1px solid #b9cfff80; background:linear-gradient(135deg,#087ae4,#7135b4); box-shadow:0 0 70px #438cef3b,inset 0 1px #ffffff2e; }
+.player__main-play:hover { background:linear-gradient(135deg,#168af4,#8245c5); }
+.player__main-play svg { width:30px; height:30px; }
+.player__btn--big { position:relative; width:56px; height:56px; border:1px solid #b8d4ff30; background:#11253e55; backdrop-filter:blur(16px); }
+.player__btn--big svg { width:32px; height:32px; }
+.player__skip-label { position:absolute; font-size:10px; top:23px; line-height:12px; }
+.player__bottom { position:absolute; bottom:max(28px,env(safe-area-inset-bottom)); left:2.8%; right:2.8%; padding:16px 22px 12px; border:1px solid #accbff29; border-radius:25px; background:linear-gradient(115deg,#10243bce,#091426dc); backdrop-filter:blur(28px) saturate(140%); box-shadow:0 22px 65px #0007,inset 0 1px #ffffff12; gap:5px; }
+.player__track { height:5px; background:#c6d2e12b; }
+.player__progress { background:linear-gradient(90deg,#39d4e3,#5b9bff 58%,#b373ea); }
+.player__thumb { width:12px;height:12px;margin:-6px 0 0 -6px;box-shadow:0 0 12px #d2e5ffb0; }
+.player__controls { flex-wrap:nowrap; gap:5px; }
+.player__btn { flex-shrink:0; transition:background .18s,box-shadow .18s; }
+.player__btn:focus-visible,.player__bar:focus-visible,.player__volume:focus-visible { outline:2px solid #8ad8ff;outline-offset:3px; }
+.player__btn[aria-expanded="true"],.player__btn.is-active { background:#658bff26;color:#a4d6ff;box-shadow:inset 0 0 0 1px #8cb9ff45; }
+.player__dock-play { border-radius:15px;background:linear-gradient(135deg,#087ae4,#7135b4); }
+.player__time { font:500 12px/18px var(--font-sans);white-space:nowrap;margin-inline:8px; }
+.player__remaining { font-size:12px;color:#b8c7db;margin-right:12px;white-space:nowrap; }
+.player__volume { width:80px;height:32px;margin:0 12px 0 0;accent-color:#8dbdff; }
+.player__panel,.player__upnext { right:2.8%;bottom:calc(146px + env(safe-area-inset-bottom));width:min(380px,calc(100vw - 32px));max-height:calc(100dvh - 240px);border:1px solid #accbff30;border-radius:23px;background:linear-gradient(135deg,#142740ed,#0b1427ed);backdrop-filter:blur(30px) saturate(140%);box-shadow:0 22px 65px #0008,inset 0 1px #ffffff12;padding:16px; }
+.player__panel { scrollbar-width:thin;scrollbar-color:#698db655 transparent; }
+.player__panel h4 { margin:7px 40px 16px 9px;font-size:15px;color:#e0edff; }
+.player__panel button { border-radius:12px;min-height:46px;padding:10px 12px; }
+.player__panel button.active { background:linear-gradient(110deg,#3066ae55,#7056a52e);box-shadow:inset 0 0 0 1px #91bfff33;color:#e2f2ff; }
+.player__panel button.player__panel-close { position:absolute;top:12px;right:12px;display:grid;place-items:center;width:32px;min-height:32px;padding:6px;color:#c2d3e9; }
+.player__panel-close svg { width:18px;height:18px; }
+.player__tabs { display:flex;gap:4px;margin:0 38px 16px 0;padding:4px;background:#01091266;border-radius:14px; }
+.player__tabs button { justify-content:center;min-height:36px;font-size:13px; }
+.player__tabs button[aria-pressed="true"] { background:linear-gradient(120deg,#3d76bd66,#7159ac55);color:#fff; }
+.player__panel [hidden] { display:none!important; }
+.player__upnext { z-index:4; }
+.player__msg { padding:28px;border:1px solid #accbff30;border-radius:24px;background:#0b182bef;backdrop-filter:blur(24px); }
+.player__preview-img { border-radius:14px;border-color:#accbff55; }
+@media(max-width:720px) {
+ .player__top { padding: max(18px,env(safe-area-inset-top)) 16px 0;gap:10px; }
+ .player__title .t-h3 { font-size:16px; }
+ .player__source,.player__remaining,.player__desktop-skip { display:none; }
+ .player__center { gap:18px; }
+ .player__main-play { width:68px;height:68px; }
+ .player__btn--big { width:48px;height:48px; }
+ .player__skip-label { top:19px; }
+ .player__bottom { left:12px;right:12px;bottom:max(16px,env(safe-area-inset-bottom));padding:12px 10px 10px;border-radius:20px; }
+ .player__controls { gap:1px;flex-wrap:nowrap; }
+ .player__controls .player__btn { width:32px;height:36px; }
+ .player__controls .player__btn svg { width:18px;height:18px; }
+ .player__time { font-size:10px;margin-inline:4px; }
+ .player__panel,.player__upnext { right:12px;left:auto;bottom:calc(126px + env(safe-area-inset-bottom));width:calc(100vw - 24px);max-height:calc(100dvh - 210px); }
+}
+@media(max-width:370px) { .player__controls .player__btn { width:28px; } .player__time { font-size:9px;margin-inline:2px; } }
+@media(max-height:500px) { .player__panel,.player__upnext { max-height:calc(100dvh - 155px);bottom:120px; } .player__top { padding-top:12px; } .player__bottom { bottom:12px;padding-top:8px;padding-bottom:8px; } }
+
+.player__upnext-image { width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:14px;margin-bottom:12px; }
+
+@media (min-width:371px) and (max-width:430px) { .player__controls .player__btn { width:30px; } .player__time { font-size:9px; } }
+@media (max-width:370px) { .player__controls { flex-wrap:wrap; } .player__panel,.player__upnext { bottom:calc(165px + env(safe-area-inset-bottom)); } }
