@@ -229,6 +229,10 @@ const it = {
     none: "Nessun risultato per «{q}».",
   },
   item: {
+    directedBy: "Regia di {name}",
+    quality: "Qualità",
+    watchedCount: "{watched} di {total} episodi visti",
+    seasonsLabel: "Stagioni",
     movie: "Film",
     series: "Serie",
     collection: "Collezione",

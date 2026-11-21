@@ -18,7 +18,7 @@ const artOf = (item: Item) => item.images.poster ?? item.images.backdrop;
 const detailIdOf = (item: Item) => (item.kind === "episode" && item.series_id ? item.series_id : item.id);
 
 /** Badge tecnici veri, ricavati dai file del titolo: nessuno se il dettaglio non li ha. */
-function techBadges(d: ItemDetail | undefined): string[] {
+export function techBadges(d: ItemDetail | undefined): string[] {
   const files = d?.files ?? [];
   const video = files.flatMap((f) => f.video);
   const audio = files.flatMap((f) => f.audio);

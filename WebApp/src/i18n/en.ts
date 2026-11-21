@@ -228,6 +228,10 @@ const en = {
     none: "No results for “{q}”.",
   },
   item: {
+    directedBy: "Directed by {name}",
+    quality: "Quality",
+    watchedCount: "{watched} of {total} episodes watched",
+    seasonsLabel: "Seasons",
     movie: "Movie",
     series: "Series",
     collection: "Collection",
