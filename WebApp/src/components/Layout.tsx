@@ -93,6 +93,12 @@ export function Layout() {
   const { data: tv } = useLiveStatus();
   const serverName = useServerName();
   const [open, setOpen] = useState(false);
+  // Con il mouse il menu si apre sfiorandolo (piccolo ritardo per non aprirlo passando) e si chiude uscendo.
+  const hoverTimer = useRef<number | undefined>(undefined);
+  const canHover = typeof window !== "undefined" && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
+  const hoverIn = () => { if (canHover) hoverTimer.current = window.setTimeout(() => setOpen(true), 140); };
+  const hoverOut = () => { window.clearTimeout(hoverTimer.current); if (canHover) setOpen(false); };
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
   const burger = useRef<HTMLButtonElement>(null);
   // Se le voci non stanno tutte, in fondo compare un invito a scorrere ("ce n'è altre sotto").
   const scroller = useRef<HTMLDivElement>(null);
@@ -124,7 +130,7 @@ export function Layout() {
   return (
     <div className={`app${isHome ? " app--home" : ""}${open ? " app--menu" : ""}`}>
       <div className="rail-veil" aria-hidden onClick={() => setOpen(false)} />
-      <aside id="main-menu" className={`rail${open ? " is-open" : ""}`}>
+      <aside id="main-menu" className={`rail${open ? " is-open" : ""}`} onMouseEnter={hoverIn} onMouseLeave={hoverOut}>
         <div className="rail__head">
           <button ref={burger} className="rail__burger" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="main-menu" aria-label={t(open ? "nav.closeMenu" : "nav.openMenu")} title={t(open ? "nav.closeMenu" : "nav.openMenu")}>
             <span aria-hidden />
@@ -139,11 +145,10 @@ export function Layout() {
               {me?.is_admin && ADMIN_LINKS.map(({ to, icon: Icon, label: key, ...rest }) => (
                 <NavLink key={to} to={to} end={"end" in rest} className={link} {...tip(t(key))}><Icon />{label(t(key))}</NavLink>
               ))}
+              {me?.is_admin && <NavLink to="/about" className={link} {...tip(t("nav.about"))}><Info />{label(t("nav.about"))}</NavLink>}
             </nav>
           ) : <>
             <nav className="rail__nav" aria-label={t("nav.main")}>
-              <NavLink to="/" end className={link} {...tip(t("nav.home"))}><Home />{label(t("nav.home"))}</NavLink>
-              <NavLink to="/search" className={link} {...tip(t("nav.search"))}><Search />{label(t("nav.search"))}</NavLink>
               {tv?.enabled && <NavLink to="/tv" className={link} {...tip(t("nav.tv"))}><Radio />{label(t("nav.tv"))}</NavLink>}
               <NavLink to="/playlists" className={link} {...tip(t("nav.playlists"))}><ListVideo />{label(t("nav.playlists"))}</NavLink>
             </nav>
@@ -167,7 +172,6 @@ export function Layout() {
         </div>
         <div className="rail__foot">
           {me?.is_admin && !inAdmin && <NavLink to="/admin" className={link} {...tip(t("nav.admin"))}><Settings />{label(t("nav.admin"))}</NavLink>}
-          <NavLink to="/about" className={({ isActive }) => `rail__item rail__extra${isActive ? " active" : ""}`} tabIndex={open ? 0 : -1}><Info />{label(t("nav.about"))}</NavLink>
           <button className="rail__item rail__extra" tabIndex={open ? 0 : -1} onClick={async () => { await logout(); nav("/login"); }}>
             <LogOut />{label(t("nav.logout"))}
           </button>
