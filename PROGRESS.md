@@ -6,7 +6,7 @@ Le note sull'installazione dell'utente (mount, porte, librerie) stanno in `PROGR
 
 ## Fork — integrazione upstream (0.1.24 il 21/11/2026)
 
-- Integrato upstream fino al commit bc01ff2 (0.1.24). Il fork differisce da upstream solo per la WebApp (grafica). Server, autenticazione, streaming, app Android e script allineati al progetto originale.
+- Integrato upstream fino al commit bc01ff2 (0.1.24). Il fork differisce da upstream per la WebApp (grafica) e per un solo endpoint server: `GET /api/v1/home/trending` (tendenze TMDB, in `api/items.rs`). Server, autenticazione, streaming, app Android e script allineati al progetto originale.
 - Conservato il tema blu-viola e il layout del fork. Audiolibri e Live TV usano le funzioni upstream.
 - Conservata la regola Git per i fine riga LF delle migrazioni SQLite.
 - Home "Vetro" (20/11/2026): hero a tutto schermo con carosello 3D dei titoli in evidenza, barra laterale in vetro con menu hamburger, barra delle librerie, righe in vetro e "Novità più votate". App solo scura. Progetto e piano in `docs/superpowers/`.
