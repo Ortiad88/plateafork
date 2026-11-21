@@ -1,10 +1,10 @@
 /* Stile in vetro: livetv. File di questa sola sezione, caricato dopo cinema.css. */
 
 /* ===== Pagina Live TV ===== */
-.livetv { --glass-bg: rgba(14, 28, 52, 0.42); --tv-glass-solid: rgba(11, 24, 44, 0.94); }
+.livetv { --glass-bg: color-mix(in srgb, var(--pal-glass) 42%, transparent); --tv-glass-solid: rgba(11, 24, 44, 0.94); }
 .livetv > :not(.catalogue__aura) { position: relative; z-index: 1; }
 /* Senza immagine: la luce in alto è fatta di soli aloni sfumati. */
-.livetv__aura { height: 480px; background: radial-gradient(ellipse at 12% 0%, #0ed4ee2e, transparent 55%), radial-gradient(ellipse at 70% 10%, #3f81f238, transparent 60%), radial-gradient(ellipse at 100% 0%, #7029b452, transparent 55%); }
+.livetv__aura { height: 480px; background: radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--pal-luce) 18%, transparent), transparent 55%), radial-gradient(ellipse at 70% 10%, color-mix(in srgb, var(--pal-mid) 22%, transparent), transparent 60%), radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--pal-p3) 32%, transparent), transparent 55%); }
 
 .livetv__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
 .livetv__h2 { margin: 0; color: #fff; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
@@ -32,7 +32,7 @@
   background: var(--glass-bg); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
 }
 .livetv__pills button:hover { background: rgba(40, 60, 96, 0.6); color: #fff; }
-.livetv__pills button[aria-pressed="true"] { color: #fff; background: var(--platea-selected); border-color: #6e9bff80; }
+.livetv__pills button[aria-pressed="true"] { color: #fff; background: var(--platea-selected); border-color: color-mix(in srgb, var(--pal-accent) 50%, transparent); }
 .livetv__strip .row-scroll__arrow { top: calc(50% - 20px); width: 40px; height: 40px; }
 .livetv__strip .row-scroll__arrow--prev { left: -6px; }
 .livetv__strip .row-scroll__arrow--next { right: -6px; }
@@ -51,8 +51,8 @@
 /* ===== Guida (EPG) ===== */
 .livetv__guide { display: grid; gap: 4px; }
 .livetv .tv-guide {
-  max-height: calc(100dvh - 320px); border-radius: 22px; scrollbar-width: thin; scrollbar-color: #416181 transparent;
-  background: rgba(14, 28, 52, 0.42); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  max-height: calc(100dvh - 320px); border-radius: 22px; scrollbar-width: thin; scrollbar-color: var(--pal-line2) transparent;
+  background: color-mix(in srgb, var(--pal-glass) 42%, transparent); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
 }
 /* Le parti fisse (righello, colonna canali) devono coprire ciò che scorre sotto: vetro quasi pieno. */
 .livetv .tv-ruler { height: 40px; background: var(--tv-glass-solid); border-bottom: 1px solid var(--glass-edge); }
@@ -65,21 +65,21 @@
 .livetv .tv-ch__name { font-weight: 600; }
 .livetv .tv-ch__fav { color: #ff7aa8; }
 .livetv .tv-prog { top: 5px; bottom: 5px; padding: 0 10px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.05); color: #e9f1fb; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); transition: background-color .2s, border-color .2s; }
-.livetv .tv-prog:hover { background: rgba(40, 60, 96, 0.7); border-color: #6e9bffa0; }
-.livetv .tv-prog.is-now { background: var(--platea-selected); border-color: #6e9bff90; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 6px 18px rgba(0, 0, 0, 0.3); }
+.livetv .tv-prog:hover { background: rgba(40, 60, 96, 0.7); border-color: color-mix(in srgb, var(--pal-accent) 63%, transparent); }
+.livetv .tv-prog.is-now { background: var(--platea-selected); border-color: color-mix(in srgb, var(--pal-accent) 56%, transparent); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 6px 18px rgba(0, 0, 0, 0.3); }
 .livetv .tv-prog.is-past { opacity: .45; }
 .livetv .tv-prog__title { font-weight: 600; }
 .livetv .tv-prog__time { color: #bfcede; }
 .livetv .tv-prog.is-now .tv-prog__time { color: #dbe6f4; }
 .tv-prog__bar { position: absolute; left: 10px; right: 10px; bottom: 5px; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
 .tv-prog__bar span { display: block; height: 100%; border-radius: 3px; background: var(--platea-progress); }
-.livetv .tv-nowline { width: 2px; background: linear-gradient(#0ed4ee, #a453dc); box-shadow: 0 0 12px #0ed4ee99; }
+.livetv .tv-nowline { width: 2px; background: linear-gradient(var(--pal-luce), var(--pal-p3l)); box-shadow: 0 0 12px color-mix(in srgb, var(--pal-luce) 60%, transparent); }
 
 /* ===== Canali: card di vetro ===== */
 .livetv__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .livetv-card {
   position: relative; display: flex; border-radius: 20px; transition: transform .3s cubic-bezier(.2, .8, .2, 1), box-shadow .3s;
-  background: rgba(14, 28, 52, 0.42); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), 0 14px 34px rgba(0, 0, 0, 0.4); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  background: color-mix(in srgb, var(--pal-glass) 42%, transparent); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), 0 14px 34px rgba(0, 0, 0, 0.4); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
 }
 .livetv-card__main { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; padding: 16px; border: 0; border-radius: inherit; background: none; color: #fff; text-align: left; cursor: pointer; }
 .livetv-card__main:focus-visible { outline-offset: -2px; }
@@ -97,12 +97,12 @@
 .livetv-card__tools button { width: 40px; height: 40px; }
 .livetv-card__tools button.is-fav { color: #ff7aa8; }
 @media (hover: hover) {
-  .livetv-card:hover { transform: translateY(-6px); box-shadow: var(--glass-shine), 0 20px 44px rgba(0, 0, 0, 0.6), 0 0 0 2px #6e9bff, 0 0 30px #3b43b799; }
+  .livetv-card:hover { transform: translateY(-6px); box-shadow: var(--glass-shine), 0 20px 44px rgba(0, 0, 0, 0.6), 0 0 0 2px var(--pal-accent), 0 0 30px color-mix(in srgb, var(--pal-p2) 60%, transparent); }
 }
 
 /* ===== Registrazioni e risultati di ricerca ===== */
 .livetv .livetv__panel {
-  border-radius: 20px; background: rgba(14, 28, 52, 0.42); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  border-radius: 20px; background: color-mix(in srgb, var(--pal-glass) 42%, transparent); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
 }
 .livetv__panel .list-row { padding: 12px 16px; border-bottom-color: rgba(255, 255, 255, 0.08); color: #fff; }
 .livetv__panel .t-small { color: #bfcede; }
@@ -111,26 +111,26 @@
 /* ===== Home › In onda: card in vetro come le righe larghe ===== */
 .home .onair .tv-card {
   gap: 10px; min-height: 132px; padding: 14px; border-radius: 20px; color: #fff; transition: transform .3s cubic-bezier(.2, .8, .2, 1), box-shadow .3s;
-  background: rgba(14, 28, 52, 0.42); border: 1px solid rgba(255, 255, 255, 0.14);
+  background: color-mix(in srgb, var(--pal-glass) 42%, transparent); border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 18px 50px rgba(0, 0, 0, 0.35);
   backdrop-filter: blur(26px) saturate(1.7); -webkit-backdrop-filter: blur(26px) saturate(1.7);
 }
-.home .onair .tv-card:hover { background: rgba(14, 28, 52, 0.42); }
+.home .onair .tv-card:hover { background: color-mix(in srgb, var(--pal-glass) 42%, transparent); }
 .home .onair .tv-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .tv-card__id { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .tv-card__num { align-self: flex-start; padding: 0 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); color: #dbe6f4; font: 600 11.5px/17px var(--font-mono); }
 .home .onair .tv-card__top .t-label { color: #fff; font-weight: 650; }
-.tv-card__live { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--platea-action); box-shadow: 0 6px 16px #3b43b799; opacity: 0; transform: scale(.8); transition: opacity .3s, transform .3s; }
+.tv-card__live { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--platea-action); box-shadow: 0 6px 16px color-mix(in srgb, var(--pal-p2) 60%, transparent); opacity: 0; transform: scale(.8); transition: opacity .3s, transform .3s; }
 .tv-card__live svg { margin-left: 2px; }
 .home .onair .tv-card__title { color: #e9f1fb; font-weight: 550; }
 @media (hover: hover) {
-  .home .onair .tv-card:hover { transform: translateY(-6px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 20px 44px rgba(0, 0, 0, 0.6), 0 0 0 2px #6e9bff, 0 0 30px #3b43b799; }
+  .home .onair .tv-card:hover { transform: translateY(-6px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 20px 44px rgba(0, 0, 0, 0.6), 0 0 0 2px var(--pal-accent), 0 0 30px color-mix(in srgb, var(--pal-p2) 60%, transparent); }
   .home .onair .tv-card:hover .tv-card__live { opacity: 1; transform: none; }
 }
 @media (hover: none) { .tv-card__live { opacity: 1; transform: none; } }
 
 /* ===== Player dal vivo: comandi in vetro ===== */
-.tv-player { --glass-bg: rgba(14, 28, 52, 0.5); background: #000; }
+.tv-player { --glass-bg: color-mix(in srgb, var(--pal-glass) 50%, transparent); background: #000; }
 .tv-player__top { background: linear-gradient(180deg, #041224c4, transparent); }
 .tv-player__bottom { left: 50%; right: auto; bottom: calc(18px + env(safe-area-inset-bottom)); width: min(940px, calc(100% - 36px)); transform: translateX(-50%); gap: 10px; padding: 16px 18px; border-radius: 24px;
   background: var(--glass-bg); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-shadow); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
@@ -146,14 +146,14 @@
 .tv-player .icon-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
 .tv-player .icon-btn.on { color: #fff; background: var(--platea-selected); }
 .tv-player :is(button, a):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.tv-player .pl-btn--play { width: 58px; height: 50px; padding: 0; justify-content: center; border-radius: 16px; color: #fff; background: var(--platea-action); border: 1px solid #6f9be166; box-shadow: 0 10px 28px #3b43b7a8, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.tv-player .pl-btn--play { width: 58px; height: 50px; padding: 0; justify-content: center; border-radius: 16px; color: #fff; background: var(--platea-action); border: 1px solid color-mix(in srgb, var(--pal-accent) 40%, transparent); box-shadow: 0 10px 28px color-mix(in srgb, var(--pal-p2) 66%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 .tv-player .pl-btn--play:hover { background: var(--platea-action); filter: brightness(1.12); }
 .tv-player__program .t-mono-sm { color: #dbe6f4; }
 .tv-player .subtle { color: #bfcede; }
 .tv-player__details { top: 84px; border-radius: 14px; }
 .tv-player__typed { border-radius: 18px; color: #fff; }
 .tv-player__error { gap: 14px; background: rgba(4, 12, 26, 0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.tv-player__spinner { border-color: rgba(255, 255, 255, 0.18); border-top-color: #0ed4ee; }
+.tv-player__spinner { border-color: rgba(255, 255, 255, 0.18); border-top-color: var(--pal-luce); }
 /* Comandi visibili anche quando ci si arriva con la tastiera */
 .tv-player:has(:focus-visible) :is(.tv-player__top, .tv-player__bottom) { opacity: 1; pointer-events: auto; }
 .tv-player .tv-mini { top: 12px; right: 12px; bottom: 12px; padding: 10px 8px; border-radius: 24px;

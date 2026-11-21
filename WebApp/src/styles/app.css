@@ -255,7 +255,7 @@ select option, select optgroup { background-color: var(--surface-1); color: var(
 .player__panel h4 { margin: var(--space-2) var(--space-3); font: 600 11px/14px var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: #808893; }
 .player__panel button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; color: #f3f5f7; cursor: pointer; text-align: left; font: 400 14px/20px var(--font-sans); }
 .player__panel button:hover { background: rgba(255,255,255,.08); }
-.player__panel button.active { color: #6e9bff; }
+.player__panel button.active { color: var(--pal-accent); }
 .player__msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: min(520px, calc(100vw - 32px)); text-align: center; display: flex; flex-direction: column; gap: var(--space-3); align-items: center; }
 .player__seek-hint { position: absolute; top: 50%; transform: translateY(-50%); font: 600 15px/20px var(--font-sans); background: rgba(0,0,0,.5); padding: var(--space-2) var(--space-3); border-radius: var(--radius-full); }
 .player .pl-badge { backdrop-filter: blur(6px); }
@@ -857,7 +857,7 @@ html.ab-open { overflow: hidden; }
 .tv-player__spinner { position: absolute; top: 50%; left: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border: 3px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: ab-spin 1s linear infinite; }
 .tv-mini { position: absolute; top: 0; right: 0; bottom: 0; z-index: 2; width: min(360px, 90vw); overflow-y: auto; padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-2) var(--space-4); background: rgba(12,14,17,.94); }
 .tv-mini__row { display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: var(--space-2); border: 0; border-radius: var(--radius-md); background: none; color: #f3f5f7; text-align: left; cursor: pointer; }
-.tv-mini__row:hover, .tv-mini__row.is-current { background: rgba(110,155,255,.18); }
+.tv-mini__row:hover, .tv-mini__row.is-current { background: color-mix(in srgb, var(--pal-accent) 18%, transparent); }
 .tv-mini__text { display: flex; flex-direction: column; min-width: 0; }
 .tv-mini__text .t-small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

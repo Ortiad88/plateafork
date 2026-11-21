@@ -7,6 +7,7 @@ import { api, ApiError, getToken, serverUrl } from "../../api/client";
 import { Alert, SelectField, Switch, TextField, toast, TextAreaField } from "../../components/ui";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useSession } from "../../session";
+import Appearance from "./Appearance";
 
 type Schema = { title?: string; description?: string; type?: string | string[]; enum?: string[]; items?: Schema; minimum?: number; maximum?: number; format?: string; $ref?: string; allOf?: Schema[]; writeOnly?: boolean; "x-restart"?: boolean; "x-multiline"?: boolean; properties?: Record<string, Schema>; definitions?: Record<string, Schema> };
 interface SettingsData { schema: Record<string, Schema>; values: Record<string, Record<string, unknown>>; groups: string[] }
@@ -137,9 +138,10 @@ export default function Settings() {
   const { refreshInfo } = useSession();
   const { data } = useQuery({ queryKey: ["admin", "settings"], queryFn: () => api<SettingsData>("/api/v1/admin/settings") });
   if (!data) return null;
-  const g = group && data.groups.includes(group) ? group : data.groups[0];
+  const g = group === "appearance" || (group && data.groups.includes(group)) ? group! : data.groups[0];
+  const saved = () => { qc.invalidateQueries({ queryKey: ["admin", "settings"] }); if (g === "general" || g === "appearance") refreshInfo(); };
   return (
-    <div className="stack-lg" style={{ maxWidth: 860 }}>
+    <div className="stack-lg" style={{ maxWidth: g === "appearance" ? 1400 : 860 }}>
       <div className="page-head" style={{ marginBottom: 0 }}><div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.settings.title")}</h1></div></div>
       <div className="tabs" role="tablist">
         {data.groups.map((x) => {
@@ -147,11 +149,14 @@ export default function Settings() {
           const l = t(k);
           return <button key={x} role="tab" className={`tab${x === g ? " active" : ""}`} onClick={() => nav(`/admin/settings/${x}`)}>{l === k ? data.schema[x].title ?? x : l}</button>;
         })}
+        <button role="tab" className={`tab${g === "appearance" ? " active" : ""}`} onClick={() => nav("/admin/settings/appearance")}>{t("appearance.tab")}</button>
       </div>
-      {g === "general" && <LogoPanel />}
-      <section className="pl-panel panel-pad">
-        <GroupForm group={g} schema={data.schema[g]} values={data.values[g]} onSaved={() => { qc.invalidateQueries({ queryKey: ["admin", "settings"] }); if (g === "general") refreshInfo(); }} />
-      </section>
+      {g === "appearance" ? <Appearance css={String(data.values.general.custom_css ?? "")} onSaved={saved} /> : <>
+        {g === "general" && <LogoPanel />}
+        <section className="pl-panel panel-pad">
+          <GroupForm group={g} schema={data.schema[g]} values={data.values[g]} onSaved={saved} />
+        </section>
+      </>}
     </div>
   );
 }

@@ -1,12 +1,12 @@
 /* Stile in vetro: playlists. File di questa sola sezione, caricato dopo cinema.css. */
 
-.plg { --glass-bg: rgba(14, 28, 52, 0.42); position: static; }
+.plg { --glass-bg: color-mix(in srgb, var(--pal-glass) 42%, transparent); position: static; }
 .plg > :not(.catalogue__aura) { position: relative; z-index: 1; }
 .plg :is(a, button):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Pannello di vetro comune */
 .plg-card, .plg-empty, .plg-item, .plg-share, .plg-pick__row, .plg-pick__new {
-  background: var(--glass-bg, rgba(14, 28, 52, 0.42)); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-shadow);
+  background: var(--glass-bg, color-mix(in srgb, var(--pal-glass) 42%, transparent)); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-shadow);
   backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
 }
 
@@ -40,13 +40,13 @@
   background: rgba(10, 20, 38, 0.6); border: 1px solid rgba(255, 255, 255, 0.16); backdrop-filter: blur(16px) saturate(1.6); -webkit-backdrop-filter: blur(16px) saturate(1.6);
 }
 @media (hover: hover) {
-  .plg-card:hover { transform: translateY(-6px); box-shadow: var(--glass-shine), 0 20px 44px rgba(0, 0, 0, 0.6), 0 0 0 2px #6e9bff, 0 0 30px #3b43b799; }
+  .plg-card:hover { transform: translateY(-6px); box-shadow: var(--glass-shine), 0 20px 44px rgba(0, 0, 0, 0.6), 0 0 0 2px var(--pal-accent), 0 0 30px color-mix(in srgb, var(--pal-p2) 60%, transparent); }
 }
 
 /* Stato vuoto */
 .plg-empty { display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 560px; margin: 24px auto 40px; padding: 36px 28px; border-radius: 28px; text-align: center; }
 .plg-empty p { margin: 0; color: #bfcede; font-size: 15px; line-height: 1.55; }
-.plg-empty__icon { width: 72px; height: 72px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--platea-action); box-shadow: 0 12px 34px #3b43b7a8, inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.plg-empty__icon { width: 72px; height: 72px; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--platea-action); box-shadow: 0 12px 34px color-mix(in srgb, var(--pal-p2) 66%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
 .plg-empty__icon svg { width: 32px; height: 32px; }
 
 /* Pagina di una playlist */
@@ -61,7 +61,7 @@
 /* Voci: righe di vetro numerate */
 .plg-items { display: grid; gap: 10px; margin: 0; padding: 0 0 40px; list-style: none; }
 .plg-item { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 8px 8px 14px; border-radius: 20px; box-shadow: var(--glass-shine); transition: box-shadow .25s; }
-.plg-item:hover { box-shadow: var(--glass-shine), 0 0 0 2px #6e9bff; }
+.plg-item:hover { box-shadow: var(--glass-shine), 0 0 0 2px var(--pal-accent); }
 .plg-item__num { color: #8fa6c4; font: 700 20px/1 var(--font-sans); text-align: center; font-variant-numeric: tabular-nums; }
 .plg-item__main { display: flex; align-items: center; gap: 16px; min-width: 0; color: #fff; text-decoration: none; border-radius: 14px; }
 .plg-item__thumb { flex: none; width: 128px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: var(--poster-placeholder, #13223d); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
@@ -81,7 +81,7 @@
   display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 14px 8px 8px; border-radius: 16px; color: #fff; font: inherit; text-align: left; cursor: pointer;
   box-shadow: var(--glass-shine); transition: box-shadow .2s, background .2s;
 }
-.plg-pick__row:hover { background: rgba(40, 60, 96, 0.6); box-shadow: var(--glass-shine), 0 0 0 2px #6e9bff; }
+.plg-pick__row:hover { background: rgba(40, 60, 96, 0.6); box-shadow: var(--glass-shine), 0 0 0 2px var(--pal-accent); }
 .plg-pick__row:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .plg-pick__row .plg-mosaic { flex: none; width: 48px; border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
 .plg-pick__text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
