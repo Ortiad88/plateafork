@@ -154,6 +154,10 @@ const en = {
     addLibrary: "Add library",
   },
   library: {
+    eyebrowMovies: "Movie library",
+    eyebrowShows: "Series library",
+    eyebrowBooks: "Audiobook library",
+    letters: "Title initial",
     searchIn: "Search {name}",
     searchPlaceholder: "Title, original title too",
     searchPlaceholderBooks: "Title or author",

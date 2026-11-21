@@ -155,6 +155,10 @@ const it = {
     addLibrary: "Aggiungi libreria",
   },
   library: {
+    eyebrowMovies: "Libreria di film",
+    eyebrowShows: "Libreria di serie",
+    eyebrowBooks: "Libreria di audiolibri",
+    letters: "Iniziale del titolo",
     searchIn: "Cerca in {name}",
     searchPlaceholder: "Titolo, anche originale",
     searchPlaceholderBooks: "Titolo o autore",

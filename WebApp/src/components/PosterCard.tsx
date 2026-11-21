@@ -1,12 +1,13 @@
 import { Link } from "react-router-dom";
-import { Check } from "lucide-react";
+import { Check, Play } from "lucide-react";
 import { imageUrl } from "../api/client";
 import type { Item } from "../api/types";
 import { useI18n } from "../i18n";
 
 /** Locandina 2:3 (miniatura 16:9 per gli episodi, copertina quadrata per gli audiolibri). Il fondo è il colore segnaposto finché l'immagine non arriva. */
-export function PosterCard({ item, wide = false, to, metaOverride }: { item: Item; wide?: boolean; to?: string; metaOverride?: string }) {
-  const { t, duration } = useI18n();
+/** `overlay`: al passaggio del mouse un riquadro in vetro con voto, anno e durata (catalogo). */
+export function PosterCard({ item, wide = false, to, metaOverride, overlay = false }: { item: Item; wide?: boolean; to?: string; metaOverride?: string; overlay?: boolean }) {
+  const { t, duration, num } = useI18n();
   const square = item.kind === "audiobook";
   if (square) wide = false;
   const src = wide ? item.images.still ?? item.images.backdrop ?? item.images.poster : item.images.poster;
@@ -38,6 +39,16 @@ export function PosterCard({ item, wide = false, to, metaOverride }: { item: Ite
           <div className="pl-poster__watched" aria-label={t("item.watched")}><Check strokeWidth={3} /></div>
         )}
         {!item.available && <div className="unavailable">{t("item.unavailable")}</div>}
+        {overlay && (
+          <div className="pl-poster__over" aria-hidden>
+            <span className="pl-poster__over-play"><Play fill="currentColor" /></span>
+            <small>
+              {item.community_rating ? <><b>★ {num(item.community_rating, 1)}</b>{item.year ? " · " : ""}</> : null}{item.year}
+              {item.kind === "movie" && item.runtime_ms ? <><br />{duration(item.runtime_ms)}</> : null}
+              {item.kind === "series" && item.child_count ? <><br />{t("item.seasons", { count: item.child_count })}</> : null}
+            </small>
+          </div>
+        )}
       </div>
       <div className="pl-poster__title">{title}</div>
       {(metaOverride ?? meta) && <div className="pl-poster__meta">{metaOverride ?? meta}</div>}

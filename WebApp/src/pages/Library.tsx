@@ -5,7 +5,9 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Item, Library as Lib, Page } from "../api/types";
 import { PosterCard, PosterSkeleton } from "../components/PosterCard";
-import { Alert, Empty, SelectField, TextField } from "../components/ui";
+import { Alert, Empty } from "../components/ui";
+import { FilterPill } from "../components/FilterPill";
+import { imageUrl } from "../api/client";
 import { useI18n } from "../i18n";
 
 const LETTERS = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
@@ -60,60 +62,77 @@ export default function Library() {
     return () => io.disconnect();
   }, [q]);
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
+  const books = lib?.kind === "audiobooks";
+  // Luce in alto: lo sfondo del primo titolo che ne ha uno, molto sfocato.
+  const aura = items.find((i) => i.images.backdrop)?.images.backdrop;
+  const all = t("library.filterAll");
+  const genreList = [...(genres ?? [])].sort((a, b) => b.count - a.count);
   return (
-    <div className="catalogue">
-      <header className="page-head catalogue__head">
+    <div className="catalogue catalogue--glass">
+      <div className="catalogue__aura" aria-hidden>{aura && <img key={aura} src={imageUrl(aura, 800)} alt="" />}</div>
+      <header className="catalogue__top">
         <div>
-          <h1 className="t-h1">{lib?.name}</h1>
-          {lib && <div className="page-head__sub t-small subtle">{t(lib.kind === "movies" ? "library.countMovies" : lib.kind === "audiobooks" ? "library.countAudiobooks" : "library.countShows", { count: lib.item_count })}</div>}
+          <div className="title__eyebrow"><i aria-hidden />{t(books ? "library.eyebrowBooks" : lib?.kind === "movies" ? "library.eyebrowMovies" : "library.eyebrowShows")}</div>
+          <h1 className="catalogue__name">{lib?.name}</h1>
+          {lib && <div className="catalogue__count">{t(lib.kind === "movies" ? "library.countMovies" : books ? "library.countAudiobooks" : "library.countShows", { count: lib.item_count })}</div>}
         </div>
-        <div className="library-search">
-          <TextField label={t("library.searchIn", { name: lib?.name ?? "" })} icon={<SearchIcon />} type="search" placeholder={lib?.kind === "audiobooks" ? t("library.searchPlaceholderBooks") : t("library.searchPlaceholder")} value={text} onChange={(e) => setText(e.target.value)} />
-        </div>
+        <label className="catalogue__search">
+          <SearchIcon aria-hidden />
+          <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label={t("library.searchIn", { name: lib?.name ?? "" })}
+            placeholder={`${t("library.searchIn", { name: lib?.name ?? "" })}…`} />
+        </label>
       </header>
-      <div className="catalogue__bar">
-        <div className="catalogue__filters">
-          {genres && genres.length > 0 && (
-            <SelectField label={t("library.genre")} value={genre} onChange={setGenre} options={[{ value: "", label: t("library.filterAll") }, ...genres.map((g) => ({ value: g.name, label: g.name }))]} />
-          )}
-          <SelectField label={t("library.decade")} value={decade} onChange={setDecade} options={[
-            { value: "", label: t("library.filterAll") },
+
+      <div className="catalogue__toolbar">
+        {genreList.length > 0 && (
+          <div className="catalogue__genres" role="group" aria-label={t("library.genre")}>
+            {[{ name: "", label: all }, ...genreList.map((g) => ({ name: g.name, label: g.name }))].map((g) => (
+              <button key={g.name || "all"} type="button" className={genre === g.name ? "is-on" : undefined} aria-pressed={genre === g.name} onClick={() => setGenre(g.name)}>{g.label}</button>
+            ))}
+          </div>
+        )}
+        <div className="catalogue__pills">
+          <FilterPill label={t("library.decade")} value={decade} onChange={setDecade} options={[
+            { value: "", label: all },
             ...[2020, 2010, 2000, 1990, 1980, 1970, 1960, 1950].map((d) => ({ value: String(d), label: t("library.decadeLabel", { d: String(d).slice(2) }) })),
             { value: "1940", label: t("library.decadeOld") },
           ]} />
-          <SelectField label={t("library.filter")} value={filter} onChange={setFilter} options={[
-            { value: "all", label: t("library.filterAll") },
-            ...(lib?.kind === "audiobooks"
+          <FilterPill label={t("library.filter")} value={filter} onChange={setFilter} options={[
+            { value: "all", label: all },
+            ...(books
               ? [{ value: "unplayed", label: t("library.filterUnfinished") }, { value: "played", label: t("library.filterFinished") }]
               : [{ value: "unplayed", label: t("library.filterUnplayed") }, { value: "played", label: t("library.filterPlayed") }]),
             { value: "favorite", label: t("library.filterFavorite") },
             ...(lib?.kind === "movies" ? [{ value: "collections", label: t("library.filterCollections") }] : []),
-            ...(lib?.kind === "audiobooks" ? [{ value: "collections", label: t("library.filterSeries") }] : []),
+            ...(books ? [{ value: "collections", label: t("library.filterSeries") }] : []),
           ]} />
-          <SelectField label={t("library.sort")} value={sort} onChange={setSort} options={[
-            { value: "title", label: t("library.sortTitle") }, { value: "added", label: t("library.sortAdded") }, { value: "year", label: t("library.sortYear") },
-            { value: "rating", label: t("library.sortRating") }, { value: "played", label: lib?.kind === "audiobooks" ? t("library.sortListened") : t("library.sortPlayed") },
-          ]} />
-          {lib?.kind !== "audiobooks" && <SelectField label={t("library.video")} value={video} onChange={setVideo} options={[
-            { value: "", label: t("library.filterAll") }, { value: "4k", label: "4K" }, { value: "1080", label: "1080p" }, { value: "720", label: "720p" }, { value: "sd", label: "SD" }, { value: "hdr", label: "HDR" },
+          {!books && <FilterPill label={t("library.video")} value={video} onChange={setVideo} options={[
+            { value: "", label: all }, { value: "4k", label: "4K" }, { value: "1080", label: "1080p" }, { value: "720", label: "720p" }, { value: "sd", label: "SD" }, { value: "hdr", label: "HDR" },
           ]} />}
-        </div>
-        <div className="catalogue__views" role="group" aria-label={t("library.view")}>
-          <button className="icon-btn" onClick={() => setView("grid")} aria-pressed={view === "grid"} aria-label={t("library.grid")} title={t("library.grid")}><LayoutGrid /></button>
-          <button className="icon-btn" onClick={() => setView("list")} aria-pressed={view === "list"} aria-label={t("library.list")} title={t("library.list")}><List /></button>
+          <FilterPill label={t("library.sort")} value={sort} onChange={setSort} options={[
+            { value: "title", label: t("library.sortTitle") }, { value: "added", label: t("library.sortAdded") }, { value: "year", label: t("library.sortYear") },
+            { value: "rating", label: t("library.sortRating") }, { value: "played", label: books ? t("library.sortListened") : t("library.sortPlayed") },
+          ]} />
+          <div className="catalogue__views" role="group" aria-label={t("library.view")}>
+            <button type="button" onClick={() => setView("grid")} aria-pressed={view === "grid"} aria-label={t("library.grid")} title={t("library.grid")}><LayoutGrid /></button>
+            <button type="button" onClick={() => setView("list")} aria-pressed={view === "list"} aria-label={t("library.list")} title={t("library.list")}><List /></button>
+          </div>
         </div>
       </div>
+
       {sort === "title" && !query && (
-        <div className="letters catalogue__letters">
-          {LETTERS.map((l) => <button key={l} className={letter === l ? "active" : ""} aria-pressed={letter === l} onClick={() => setLetter(letter === l ? "" : l)}>{l}</button>)}
-        </div>
+        <nav className="catalogue__az" aria-label={t("library.letters")}>
+          {LETTERS.map((l) => <button key={l} type="button" className={letter === l ? "is-on" : undefined} aria-pressed={letter === l} onClick={() => setLetter(letter === l ? "" : l)}>{l}</button>)}
+        </nav>
       )}
       {q.isSuccess && items.length === 0 ? (
         <Empty>{query ? t("search.none", { q: query }) : t("library.empty")}</Empty>
       ) : (
-        <div className={view === "list" ? "catalogue__list" : `poster-grid catalogue__grid${lib?.kind === "audiobooks" ? " poster-grid--square" : ""}`}>
-          {items.map((i) => <PosterCard key={i.id} item={i} />)}
-          {(q.isLoading || q.isFetchingNextPage) && <PosterSkeleton count={q.isLoading ? 18 : 6} />}
+        <div className={view === "list" ? "catalogue__list" : `catalogue__grid${books ? " catalogue__grid--square" : ""}`}>
+          {items.map((i) => view === "list"
+            ? <PosterCard key={i.id} item={i} />
+            : <PosterCard key={i.id} item={i} overlay={!books} metaOverride={books ? undefined : ""} />)}
+          {(q.isLoading || q.isFetchingNextPage) && <PosterSkeleton count={q.isLoading ? 16 : 8} />}
         </div>
       )}
       {q.isError && <Alert tone="danger"><div className="row">{t("home.loadError")}<button className="pl-btn pl-btn--secondary" onClick={() => q.refetch()}>{t("common.retry")}</button></div></Alert>}
