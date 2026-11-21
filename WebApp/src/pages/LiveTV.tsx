@@ -2,13 +2,14 @@
  * Live TV: guida a griglia (canali in verticale, tempo in orizzontale, caricata a blocchi di canali man mano che si
  * scorre), elenco dei canali con il programma in onda, ricerca nei programmi, registrazioni (con Dispatcharr).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleDot, Heart, Info, List, LayoutGrid, Play, Radio, Search as SearchIcon, Trash2, Tv } from "lucide-react";
+import { CircleDot, Clock, Heart, Info, List, LayoutGrid, Play, Radio, Search as SearchIcon, Trash2, Tv } from "lucide-react";
 import { api, ApiError, imageUrl } from "../api/client";
 import type { LiveChannel, LiveGuide, LiveProgram, LiveRecording, LiveStatus } from "../api/types";
-import { Alert, Badge, Dialog, Empty, SelectField, TextField, toast } from "../components/ui";
+import { Alert, Badge, Dialog, Empty, toast } from "../components/ui";
+import { Row } from "../components/Row";
 import { useSession } from "../session";
 import { useI18n } from "../i18n";
 
@@ -160,7 +161,8 @@ function GuideBatch({ channels, start, end, px, onProgram, now }: { channels: Li
               return (
                 <button type="button" key={p.id} className={`tv-prog${airing ? " is-now" : p.end_ms <= now ? " is-past" : ""}`} style={{ left, width: w - 2 }} onClick={() => onProgram(p.id)}>
                   <span className="tv-prog__title">{p.title}</span>
-                  {w > 70 && <span className="tv-prog__time t-mono-sm">{time(p.start_ms)}</span>}
+                  {w > 70 && <span className="tv-prog__time t-mono-sm">{time(p.start_ms)}–{time(p.end_ms)}</span>}
+                  {airing && <span className="tv-prog__bar" aria-hidden><span style={{ width: `${(now - p.start_ms) / (p.end_ms - p.start_ms) * 100}%` }} /></span>}
                 </button>
               );
             })}
@@ -177,6 +179,7 @@ function Guide({ channels, onProgram }: { channels: LiveChannel[]; onProgram: (i
   const now = useNow();
   const narrow = typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches;
   const px = narrow ? 4 : 5;
+  const chW = narrow ? 120 : 180; // ponytail: deve combaciare con la colonna canali del CSS (≤720px)
   const [day, setDay] = useState(0);
   const dayStart = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + day); return d.getTime(); }, [day]);
   // Oggi si parte da un'ora fa; gli altri giorni da mezzanotte.
@@ -194,13 +197,19 @@ function Guide({ channels, onProgram }: { channels: LiveChannel[]; onProgram: (i
   const nowLeft = (now - start) / 60000 * px;
   const toNow = () => scroller.current?.scrollTo({ left: Math.max(0, nowLeft - 120), behavior: "smooth" });
   return (
-    <div className="stack">
-      <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
-        <SelectField label={t("tv.day")} value={String(day)} onChange={(v) => { setDay(Number(v)); scroller.current?.scrollTo({ left: 0 }); }} options={days} />
-        {day === 0 && <button type="button" className="pl-btn pl-btn--secondary" onClick={toNow}>{t("tv.now")}</button>}
+    <div className="livetv__guide">
+      <div className="livetv__bar">
+        <div className="livetv__strip" role="group" aria-label={t("tv.day")}>
+          <Row className="livetv__pills">
+            {days.map((d) => (
+              <button key={d.value} type="button" aria-pressed={String(day) === d.value} onClick={() => { setDay(Number(d.value)); scroller.current?.scrollTo({ left: 0 }); }}>{d.label}</button>
+            ))}
+          </Row>
+        </div>
+        {day === 0 && <button type="button" className="pl-btn stage__glass livetv__btn" onClick={toNow}><Clock size={18} />{t("tv.now")}</button>}
       </div>
       <div className="tv-guide" ref={scroller}>
-        <div className="tv-guide__inner" style={{ width: 180 + (end - start) / 60000 * px }}>
+        <div className="tv-guide__inner" style={{ width: chW + (end - start) / 60000 * px }}>
           <div className="tv-ruler">
             <div className="tv-ruler__corner" />
             <div className="tv-ruler__times" style={{ width: (end - start) / 60000 * px }}>
@@ -208,7 +217,7 @@ function Guide({ channels, onProgram }: { channels: LiveChannel[]; onProgram: (i
             </div>
           </div>
           <div className="tv-body">
-            {now >= start && now < end && <div className="tv-nowline" style={{ left: 180 + nowLeft }} aria-hidden />}
+            {now >= start && now < end && <div className="tv-nowline" style={{ left: chW + nowLeft }} aria-hidden />}
             {batches.map((b, i) => <GuideBatch key={`${i}-${start}`} channels={b} start={start} end={end} px={px} onProgram={onProgram} now={now} />)}
           </div>
         </div>
@@ -224,29 +233,37 @@ function ChannelList({ channels, onProgram }: { channels: LiveChannel[]; onProgr
   const nav = useNavigate();
   const qc = useQueryClient();
   return (
-    <div className="pl-panel tv-list">
+    <div className="livetv__grid">
       {channels.map((c) => {
         const p = c.now;
         const pct = p ? Math.min(100, Math.max(0, (now - p.start_ms) / (p.end_ms - p.start_ms) * 100)) : 0;
         return (
-          <div key={c.id} className="tv-list__row">
-            <button type="button" className="tv-list__main" onClick={() => nav(`/tv/watch/${c.id}`)}>
-              <ChannelLogo c={c} size={44} />
-              <span className="tv-list__text">
-                <span className="t-label">{chNumber(c.number)} {c.name} {c.radio && <Radio size={14} className="subtle" />}</span>
-                <span className="t-small muted tv-list__now">{p ? p.title : t("tv.noGuide")}</span>
-                {p && <span className="tv-progress"><span style={{ width: `${pct}%` }} /></span>}
-                {c.next && <span className="t-small subtle tv-list__next">{t("tv.next", { time: time(c.next.start_ms), title: c.next.title })}</span>}
+          <article key={c.id} className="livetv-card">
+            <button type="button" className="livetv-card__main" onClick={() => nav(`/tv/watch/${c.id}`)}>
+              <span className="livetv-card__head">
+                <ChannelLogo c={c} size={56} />
+                <span className="livetv-card__id">
+                  {c.number != null && <span className="livetv-card__num">{chNumber(c.number)}</span>}
+                  <span className="livetv-card__name">{c.name}{c.radio && <Radio size={14} aria-hidden />}</span>
+                </span>
               </span>
+              <span className="livetv-card__now">{p ? p.title : t("tv.noGuide")}</span>
+              {p && (
+                <span className="livetv-card__air">
+                  <span className="tv-progress"><span style={{ width: `${pct}%` }} /></span>
+                  <span className="livetv-card__time">{time(p.start_ms)}–{time(p.end_ms)}</span>
+                </span>
+              )}
+              {c.next && <span className="livetv-card__next">{t("tv.next", { time: time(c.next.start_ms), title: c.next.title })}</span>}
             </button>
-            <div className="tv-list__actions">
-              {p && <button type="button" className="icon-btn" aria-label={t("tv.details")} title={t("tv.details")} onClick={() => onProgram(p.id)}><Info /></button>}
-              <button type="button" className={`icon-btn${c.favorite ? " on" : ""}`} aria-label={t("tv.favorite")} title={t("tv.favorite")} onClick={async () => {
+            <div className="livetv-card__tools title__tools">
+              {p && <button type="button" aria-label={t("tv.details")} title={t("tv.details")} onClick={() => onProgram(p.id)}><Info /></button>}
+              <button type="button" className={c.favorite ? "is-fav" : undefined} aria-pressed={c.favorite} aria-label={t("tv.favorite")} title={t("tv.favorite")} onClick={async () => {
                 await api(`/api/v1/livetv/channels/${c.id}/favorite`, { method: c.favorite ? "DELETE" : "POST" });
                 qc.invalidateQueries({ queryKey: ["livetv"] });
               }}><Heart fill={c.favorite ? "currentColor" : "none"} /></button>
             </div>
-          </div>
+          </article>
         );
       })}
     </div>
@@ -281,9 +298,9 @@ function Recordings() {
   );
   return (
     <div className="stack-lg">
-      {series.length > 0 && <section className="stack"><h2 className="t-h3">{t("tv.seriesRules")}</h2><div className="pl-panel">{series.map(row)}</div></section>}
-      {once.length > 0 && <section className="stack"><h2 className="t-h3">{t("tv.recordings")}</h2><div className="pl-panel">{once.map(row)}</div></section>}
-      <div className="t-small subtle">{t("tv.recordingsHint")}</div>
+      {series.length > 0 && <section className="stack"><h2 className="livetv__h2">{t("tv.seriesRules")}</h2><div className="pl-panel livetv__panel">{series.map(row)}</div></section>}
+      {once.length > 0 && <section className="stack"><h2 className="livetv__h2">{t("tv.recordings")}</h2><div className="pl-panel livetv__panel">{once.map(row)}</div></section>}
+      <div className="livetv__hint">{t("tv.recordingsHint")}</div>
     </div>
   );
 }
@@ -295,7 +312,7 @@ function ProgramSearch({ q, onProgram }: { q: string; onProgram: (id: string) =>
   if (!data) return null;
   if (data.length === 0) return <Empty>{t("search.none", { q })}</Empty>;
   return (
-    <div className="pl-panel">
+    <div className="pl-panel livetv__panel">
       {data.map((p) => (
         <button type="button" key={p.id} className="list-row tv-search-row" onClick={() => onProgram(p.id)}>
           {p.channel && <ChannelLogo c={p.channel} size={36} />}
@@ -332,28 +349,42 @@ export default function LiveTV() {
     refetchInterval: 60_000,
   });
   if (error) return <Alert tone="danger">{(error as ApiError).message}</Alert>;
+  const tab = (v: string, icon: ReactNode, label: string) => (
+    <button type="button" role="tab" aria-selected={view === v} className={view === v ? "is-on" : undefined} onClick={() => setView(v)}>{icon}<span>{label}</span></button>
+  );
   return (
-    <div>
-      <div className="page-head">
+    <div className="livetv">
+      <div className="catalogue__aura livetv__aura" aria-hidden />
+      <header className="catalogue__top">
         <div>
-          <h1 className="t-h1">{t("tv.title")}</h1>
-          {status && <div className="page-head__sub t-small subtle">{t("tv.count", { count: status.channels })}</div>}
+          <div className="title__eyebrow"><i aria-hidden />{t("tv.live")}</div>
+          <h1 className="catalogue__name">{t("tv.title")}</h1>
+          {status && <div className="catalogue__count">{t("tv.count", { count: status.channels })}</div>}
         </div>
-        <div className="row" style={{ alignItems: "flex-end" }}>
-          {groups && groups.length > 1 && (
-            <SelectField label={t("tv.group")} value={group} onChange={setGroup} options={[{ value: "", label: t("library.filterAll") }, ...groups.map((g) => ({ value: g.name, label: g.name || t("tv.noGroup") }))]} />
-          )}
-          <button type="button" className={`pl-btn pl-btn--secondary${favorites ? " is-on" : ""}`} aria-pressed={favorites} onClick={() => setFavorites(!favorites)}><Heart size={18} fill={favorites ? "currentColor" : "none"} />{t("tv.favorites")}</button>
+        {view !== "rec" && (
+          <label className="catalogue__search">
+            <SearchIcon aria-hidden />
+            <input type="search" value={text} onChange={(e) => setText(e.target.value)} aria-label={t("tv.searchPrograms")} placeholder={t("tv.searchPlaceholder")} />
+          </label>
+        )}
+      </header>
+      <div className="livetv__bar">
+        <div className="livetv__seg" role="tablist" aria-label={t("tv.title")}>
+          {tab("guide", <LayoutGrid size={18} aria-hidden />, t("tv.guide"))}
+          {tab("list", <List size={18} aria-hidden />, t("tv.channels"))}
+          {status?.can_record && tab("rec", <CircleDot size={18} aria-hidden />, t("tv.recordings"))}
         </div>
+        {view !== "rec" && (
+          <button type="button" className="pl-btn stage__glass livetv__btn" aria-pressed={favorites} onClick={() => setFavorites(!favorites)}><Heart size={18} fill={favorites ? "currentColor" : "none"} />{t("tv.favorites")}</button>
+        )}
       </div>
-      <div className="tabs" role="tablist" style={{ marginBottom: 16 }}>
-        <button role="tab" aria-selected={view === "guide"} className={`tab${view === "guide" ? " active" : ""}`} onClick={() => setView("guide")}><LayoutGrid size={16} /> {t("tv.guide")}</button>
-        <button role="tab" aria-selected={view === "list"} className={`tab${view === "list" ? " active" : ""}`} onClick={() => setView("list")}><List size={16} /> {t("tv.channels")}</button>
-        {status?.can_record && <button role="tab" aria-selected={view === "rec"} className={`tab${view === "rec" ? " active" : ""}`} onClick={() => setView("rec")}><CircleDot size={16} /> {t("tv.recordings")}</button>}
-      </div>
-      {view !== "rec" && (
-        <div className="library-search">
-          <TextField label={t("tv.searchPrograms")} icon={<SearchIcon />} type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("tv.searchPlaceholder")} />
+      {view !== "rec" && groups && groups.length > 1 && (
+        <div className="livetv__strip" role="group" aria-label={t("tv.group")}>
+          <Row className="livetv__pills">
+            {[{ value: "", label: t("library.filterAll") }, ...groups.map((g) => ({ value: g.name, label: g.name || t("tv.noGroup") }))].map((g) => (
+              <button key={g.value || "*"} type="button" aria-pressed={group === g.value} onClick={() => setGroup(g.value)}>{g.label}</button>
+            ))}
+          </Row>
         </div>
       )}
       {query && view !== "rec" ? <ProgramSearch q={query} onProgram={setProgram} />

@@ -1380,6 +1380,12 @@ const it = {
       list_concurrency_remote_hint: "Ogni cartella fuori dalla cache di rclone è una richiesta al provider: più richieste insieme accorciano la scansione.",
     },
   },
+  playlistGlass: {
+    eyebrow: "La tua collezione",
+    eyebrowOne: "Playlist",
+    subtitle: "Maratone, serate a tema e liste da vedere, in ordine.",
+    countLists: { one: "{count} playlist", other: "{count} playlist" },
+  },
 };
 
 export default it;

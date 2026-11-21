@@ -31,7 +31,7 @@ export default function Logs() {
   return (
     <div className="stack-lg">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <h1 className="t-h1">{t("admin.logs.title")}</h1>
+        <div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.logs.title")}</h1></div>
         <SelectField label={t("admin.logs.level")} value={level} onChange={setLevel} options={["ERROR", "WARN", "INFO", "DEBUG"].map((l) => ({ value: l, label: l }))} />
       </div>
       <div

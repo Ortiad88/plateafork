@@ -13,7 +13,7 @@ export default function Review() {
   return (
     <div className="stack-lg">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <div><h1 className="t-h1">{t("admin.review.title")}</h1><div className="page-head__sub t-small subtle">{t("admin.review.help")}</div></div>
+        <div><div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.review.title")}</h1></div><div className="page-head__sub t-small subtle">{t("admin.review.help")}</div></div>
         <button className="pl-btn pl-btn--secondary" onClick={async () => { const r = await api<{ queued: number }>("/api/v1/admin/metadata/match-pending", { method: "POST" }); toast(t("admin.review.queued", { count: r.queued })); }}>{t("admin.review.matchPending")}</button>
       </div>
       {data?.length === 0 && <Empty>{t("admin.review.empty")}</Empty>}

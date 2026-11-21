@@ -139,7 +139,7 @@ export default function Users() {
   return (
     <div className="stack-lg">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <h1 className="t-h1">{t("admin.users.title")}</h1>
+        <div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.users.title")}</h1></div>
         <button className="pl-btn pl-btn--primary" onClick={() => setEdit("new")}><Plus />{t("admin.users.add")}</button>
       </div>
       {err && <Alert tone="danger">{err}</Alert>}

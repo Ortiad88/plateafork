@@ -145,7 +145,7 @@ export default function LiveTVAdmin() {
   return (
     <div className="stack-lg">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <div><h1 className="t-h1">{t("admin.livetv.title")}</h1><div className="page-head__sub t-small subtle">{t("admin.livetv.help")}</div></div>
+        <div><div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.livetv.title")}</h1></div><div className="page-head__sub t-small subtle">{t("admin.livetv.help")}</div></div>
         <button className="pl-btn pl-btn--primary" onClick={() => setEdit("new")}><Plus size={18} />{t("admin.livetv.add")}</button>
       </div>
       {data?.length === 0 && <Empty>{t("admin.livetv.empty")}</Empty>}

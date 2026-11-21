@@ -1379,6 +1379,12 @@ const en = {
       list_concurrency_remote_hint: "Every folder outside rclone's cache is a request to the provider: several at once shorten the scan.",
     },
   },
+  playlistGlass: {
+    eyebrow: "Your collection",
+    eyebrowOne: "Playlist",
+    subtitle: "Marathons, themed nights and watch lists, in order.",
+    countLists: { one: "{count} playlist", other: "{count} playlists" },
+  },
 } satisfies Messages;
 
 export default en;

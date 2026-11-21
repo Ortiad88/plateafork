@@ -74,7 +74,7 @@ export default function Activity() {
 
   return (
     <div className="stack-lg">
-      <div className="page-head" style={{ marginBottom: 0 }}><h1 className="t-h1">{t("admin.activity.title")}</h1></div>
+      <div className="page-head" style={{ marginBottom: 0 }}><div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.activity.title")}</h1></div></div>
       <div className="tabs" role="tablist">
         <button role="tab" className={`tab${tab === "history" ? " active" : ""}`} onClick={() => setTab("history")}>{t("admin.activity.history")}</button>
         <button role="tab" className={`tab${tab === "activity" ? " active" : ""}`} onClick={() => setTab("activity")}>{t("admin.activity.log")}</button>

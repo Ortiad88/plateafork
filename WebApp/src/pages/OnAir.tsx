@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { LiveChannel } from "../api/types";
 import { useI18n } from "../i18n";
+import { Row } from "../components/Row";
+import { Play } from "lucide-react";
 import { ChannelLogo, chNumber, useLiveStatus } from "./LiveTV";
 
 export function OnAir() {
@@ -23,19 +25,26 @@ export function OnAir() {
         <h2 className="t-h2">{t("home.onAir")}</h2>
         <Link to="/tv" className="t-label">{t("tv.guide")}</Link>
       </div>
-      <div className="poster-row poster-row--wide">
+      <Row className="poster-row--wide onair">
         {data.map((c) => {
           const p = c.now;
           const pct = p ? Math.min(100, Math.max(0, (now - p.start_ms) / (p.end_ms - p.start_ms) * 100)) : 0;
           return (
             <Link key={c.id} to={`/tv/watch/${c.id}`} className="tv-card">
-              <div className="tv-card__top"><ChannelLogo c={c} size={36} /><span className="t-label">{chNumber(c.number)} {c.name}</span></div>
+              <div className="tv-card__top">
+                <ChannelLogo c={c} size={44} />
+                <span className="tv-card__id">
+                  {c.number != null && <span className="tv-card__num">{chNumber(c.number)}</span>}
+                  <span className="t-label">{c.name}</span>
+                </span>
+                <span className="tv-card__live" aria-hidden><Play size={14} fill="currentColor" /></span>
+              </div>
               <div className="tv-card__title">{p?.title ?? t("tv.noGuide")}</div>
               {p && <span className="tv-progress"><span style={{ width: `${pct}%` }} /></span>}
             </Link>
           );
         })}
-      </div>
+      </Row>
     </section>
   );
 }

@@ -116,7 +116,7 @@ export default function Libraries() {
   return (
     <div className="stack-lg admin-library">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <h1 className="t-h1">{t("admin.libraries.title")}</h1>
+        <div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.libraries.title")}</h1></div>
         <div className="row" style={{ flexWrap: "wrap" }}>
           <Link to="/admin/libraries/stats" className="pl-btn pl-btn--secondary"><BarChart3 />{t("admin.stats.button")}</Link>
           <button className="pl-btn pl-btn--secondary" disabled={scanPending} onClick={() => scan()}><RefreshCw />{t("admin.libraries.scanAll")}</button>

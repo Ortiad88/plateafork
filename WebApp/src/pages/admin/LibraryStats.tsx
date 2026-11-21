@@ -129,7 +129,7 @@ export default function LibraryStatsPage() {
       <div className="page-head" style={{ marginBottom: 0, flexWrap: "wrap", gap: "var(--space-3)" }}>
         <div className="stack" style={{ gap: 4 }}>
           <Link to="/admin/libraries" className="t-small row" style={{ gap: 4 }}><ArrowLeft size={14} />{t("admin.libraries.title")}</Link>
-          <h1 className="t-h1">{t("admin.stats.title")}</h1>
+          <div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.stats.title")}</h1></div>
           {data && <div className="t-small subtle">{t("admin.stats.generated", { when: relative(data.generated_at), secs: num(data.took_ms / 1000, 1) })}</div>}
         </div>
         {data && <button className="pl-btn pl-btn--secondary" onClick={refresh} disabled={refreshing}><RefreshCw className={refreshing ? "spin" : undefined} />{t("admin.stats.refresh")}</button>}

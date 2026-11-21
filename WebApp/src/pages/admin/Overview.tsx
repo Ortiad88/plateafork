@@ -3,7 +3,7 @@ import { JobProgress } from "../../components/JobProgress";
 import { LineChart } from "../../components/LineChart";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Square, MessageSquare, Play as PlayIcon, Pause as PauseIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, Square, MessageSquare, Play as PlayIcon, Pause as PauseIcon, Activity, Gauge, Cpu, ListChecks, MemoryStick, Library } from "lucide-react";
 import { api, imageUrl } from "../../api/client";
 import type { Overview as OverviewT, SessionView } from "../../api/types";
 import { Alert, Empty, MethodBadge, toast } from "../../components/ui";
@@ -191,7 +191,7 @@ export default function Overview() {
   const s = data.system;
   return (
     <div className="stack-lg">
-      <div className="page-head" style={{ marginBottom: 0 }}><h1 className="t-h1">{t("admin.overview.title")}</h1></div>
+      <div className="page-head" style={{ marginBottom: 0 }}><div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.overview.title")}</h1></div></div>
       {data.alerts.map((a) => {
         // Messaggi senza parametri tradotti per codice; gli altri arrivano già composti dal server.
         const key = `admin.overview.alerts.${a.code}` as MessageKey;
@@ -199,12 +199,12 @@ export default function Overview() {
         return <Alert key={a.code + a.message} tone={a.level}>{text === key ? a.message : text} <span className="t-mono-sm">{a.code}</span></Alert>;
       })}
       <div className="cards">
-        <div className="stat"><span className="pl-eyebrow">{t("admin.overview.streams")}</span><span className="t-numeral">{num(data.sessions.length)}</span><span className="t-small subtle">{t("admin.overview.split", { d: data.counts.direct_play, r: data.counts.remux, t: data.counts.transcode })}</span></div>
-        <div className="stat"><span className="pl-eyebrow">{t("admin.overview.bandwidth")}</span><span className="t-numeral">{bitrate(data.bandwidth_bps) === "—" ? "0" : bitrate(data.bandwidth_bps)}</span></div>
-        <div className="stat"><span className="pl-eyebrow">{t("admin.overview.transcodes")}</span><span className="t-numeral">{data.transcode_slots.hw_used + data.transcode_slots.sw_used}</span><span className="t-small subtle">GPU {data.transcode_slots.hw_used}/{data.transcode_slots.hw_max || "∞"} · CPU {data.transcode_slots.sw_used}/{data.transcode_slots.sw_max || "∞"}</span></div>
-        <div className="stat"><span className="pl-eyebrow">{t("admin.overview.jobs")}</span><span className="t-numeral">{num(data.jobs.queued + data.jobs.running)}</span><span className="t-small subtle">{t("admin.overview.jobsSplit", { running: data.jobs.running, failed: data.jobs.failed })}</span></div>
-        <div className="stat"><span className="pl-eyebrow">{t("admin.overview.memory")}</span><span className="t-numeral">{bytes(s.memory_rss_bytes)}</span><span className="t-small subtle">{t("admin.overview.load", { load: s.load_1m != null ? num(s.load_1m, 2) : "—", cpus: s.cpus })} · {t("admin.overview.uptime", { time: duration(s.uptime_ms) })}</span></div>
-        <div className="stat"><span className="pl-eyebrow">{t("admin.overview.library")}</span><span className="t-numeral">{num(data.library.files)}</span><span className="t-small subtle">{t("admin.overview.librarySplit", { m: data.library.movies, s: data.library.series, e: data.library.episodes })}</span>{data.library.review > 0 && <Link to="/admin/review" className="t-small">{t("admin.overview.toReview", { count: data.library.review })}</Link>}</div>
+        <div className="stat adm-stat"><span className="adm-stat__icon" aria-hidden><Activity /></span><span className="pl-eyebrow">{t("admin.overview.streams")}</span><span className="t-numeral">{num(data.sessions.length)}</span><span className="t-small subtle">{t("admin.overview.split", { d: data.counts.direct_play, r: data.counts.remux, t: data.counts.transcode })}</span></div>
+        <div className="stat adm-stat"><span className="adm-stat__icon" aria-hidden><Gauge /></span><span className="pl-eyebrow">{t("admin.overview.bandwidth")}</span><span className="t-numeral">{bitrate(data.bandwidth_bps) === "—" ? "0" : bitrate(data.bandwidth_bps)}</span></div>
+        <div className="stat adm-stat"><span className="adm-stat__icon" aria-hidden><Cpu /></span><span className="pl-eyebrow">{t("admin.overview.transcodes")}</span><span className="t-numeral">{data.transcode_slots.hw_used + data.transcode_slots.sw_used}</span><span className="t-small subtle">GPU {data.transcode_slots.hw_used}/{data.transcode_slots.hw_max || "∞"} · CPU {data.transcode_slots.sw_used}/{data.transcode_slots.sw_max || "∞"}</span></div>
+        <div className="stat adm-stat"><span className="adm-stat__icon" aria-hidden><ListChecks /></span><span className="pl-eyebrow">{t("admin.overview.jobs")}</span><span className="t-numeral">{num(data.jobs.queued + data.jobs.running)}</span><span className="t-small subtle">{t("admin.overview.jobsSplit", { running: data.jobs.running, failed: data.jobs.failed })}</span></div>
+        <div className="stat adm-stat"><span className="adm-stat__icon" aria-hidden><MemoryStick /></span><span className="pl-eyebrow">{t("admin.overview.memory")}</span><span className="t-numeral">{bytes(s.memory_rss_bytes)}</span><span className="t-small subtle">{t("admin.overview.load", { load: s.load_1m != null ? num(s.load_1m, 2) : "—", cpus: s.cpus })} · {t("admin.overview.uptime", { time: duration(s.uptime_ms) })}</span></div>
+        <div className="stat adm-stat"><span className="adm-stat__icon" aria-hidden><Library /></span><span className="pl-eyebrow">{t("admin.overview.library")}</span><span className="t-numeral">{num(data.library.files)}</span><span className="t-small subtle">{t("admin.overview.librarySplit", { m: data.library.movies, s: data.library.series, e: data.library.episodes })}</span>{data.library.review > 0 && <Link to="/admin/review" className="t-small">{t("admin.overview.toReview", { count: data.library.review })}</Link>}</div>
       </div>
       <Resources />
       <section><JobProgress hideEmpty /></section>

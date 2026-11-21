@@ -23,7 +23,7 @@ export default function Transcode() {
   return (
     <div className="stack-lg">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <h1 className="t-h1">{t("admin.transcode.title")}</h1>
+        <div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.transcode.title")}</h1></div>
         <button className="pl-btn pl-btn--secondary" disabled={busy} onClick={async () => { setBusy(true); try { qc.setQueryData(["admin", "transcode"], await api<Caps>("/api/v1/admin/transcode/test", { method: "POST" })); } finally { setBusy(false); } }}><FlaskConical />{busy ? t("setup.testing") : t("admin.transcode.testNow")}</button>
       </div>
       {!data.ffmpeg.available && <Alert tone="danger">{t("admin.transcode.ffmpegMissing")}</Alert>}

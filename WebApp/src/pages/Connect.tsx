@@ -12,9 +12,10 @@ export default function Connect() {
   const [url, setUrl] = useState(serverUrl());
   const [busy, setBusy] = useState(false);
   return (
-    <div className="center">
+    <div className="glass-center">
+      <div className="acct__aura" aria-hidden />
       <form
-        className="auth-card"
+        className="glass-card"
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
@@ -23,10 +24,13 @@ export default function Connect() {
           setBusy(false);
         }}
       >
-        <div className="row"><Mark size={40} /><div className="t-h2">{t("connect.title")}</div></div>
+        <div className="glass-card__head">
+          <Mark size={56} />
+          <h1 className="glass-card__title">{t("connect.title")}</h1>
+        </div>
         <Alert tone="warning">{t("connect.unreachable")}</Alert>
         <TextField label={t("connect.address")} placeholder="http://192.168.1.10:8096" mono value={url} onChange={(e) => setUrl(e.target.value)} hint={t("connect.hint")} />
-        <button className="pl-btn pl-btn--primary pl-btn--lg" disabled={busy}>{t("connect.connect")}</button>
+        <button className="pl-btn pl-btn--primary pl-btn--lg title__play" disabled={busy}>{t("connect.connect")}</button>
       </form>
     </div>
   );

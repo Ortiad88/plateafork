@@ -17,7 +17,7 @@ export default function System() {
   if (!data) return null;
   return (
     <div className="stack-lg" style={{ maxWidth: 860 }}>
-      <div className="page-head" style={{ marginBottom: 0 }}><h1 className="t-h1">{t("admin.system.title")}</h1></div>
+      <div className="page-head" style={{ marginBottom: 0 }}><div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.system.title")}</h1></div></div>
       <section className="pl-panel panel-pad">
         <dl className="kv">
           <dt>{t("about.serverVersion")}</dt><dd className="t-mono">{data.version}</dd>

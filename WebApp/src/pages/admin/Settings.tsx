@@ -140,7 +140,7 @@ export default function Settings() {
   const g = group && data.groups.includes(group) ? group : data.groups[0];
   return (
     <div className="stack-lg" style={{ maxWidth: 860 }}>
-      <div className="page-head" style={{ marginBottom: 0 }}><h1 className="t-h1">{t("admin.settings.title")}</h1></div>
+      <div className="page-head" style={{ marginBottom: 0 }}><div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.settings.title")}</h1></div></div>
       <div className="tabs" role="tablist">
         {data.groups.map((x) => {
           const k = `settings.groups.${x}` as MessageKey;

@@ -21,7 +21,7 @@ export default function Jobs() {
   return (
     <div className="stack-lg">
       <div className="page-head" style={{ marginBottom: 0 }}>
-        <h1 className="t-h1">{t("admin.jobs.title")}</h1>
+        <div className="adm-head"><span className="adm-eyebrow"><i aria-hidden />{t("nav.admin")}</span><h1 className="t-h1">{t("admin.jobs.title")}</h1></div>
         <div className="row">
         {paused ? (
           <button className="pl-btn pl-btn--primary" onClick={resume}><Play />{t("admin.jobs.resume")}</button>
