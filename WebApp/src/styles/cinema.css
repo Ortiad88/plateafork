@@ -6,7 +6,8 @@
   --pal-bg: #071325; --pal-s1: #0b192e; --pal-s2: #14273f; --pal-s3: #20364f; --pal-line: #253e58; --pal-line2: #416181;
   --pal-ph: #142b42; --pal-side1: #081528; --pal-side2: #0c1a37; --pal-glow: #122b47; --pal-glass: #0e1c34;
 }
-:root {
+/* Ridichiarate anche nelle card delle palette, che hanno i propri --pal-*: le var() si risolvono dove sono dichiarate. */
+:root, .pal-card, .pal-mini {
   --platea-action: linear-gradient(115deg, var(--pal-p1) 0%, var(--pal-p2) 53%, var(--pal-p3) 100%);
   --platea-selected: linear-gradient(105deg, var(--pal-sel1), var(--pal-sel2));
   --platea-progress: linear-gradient(90deg, var(--pal-luce), var(--pal-mid) 53%, var(--pal-p3l));
