@@ -4,11 +4,14 @@ Questo file è la memoria del progetto tra una sessione e l'altra. Va aggiornato
 Se la sessione si interrompe, alla ripresa ("continua") si riparte da qui: leggere **Dove sono arrivato** e **Prossimi passi**.
 Le note sull'installazione dell'utente (mount, porte, librerie) stanno in `PROGRESS.local.md`, non versionato: leggerlo insieme a questo.
 
-## Fork — integrazione upstream (0.1.24 il 21/11/2026)
+## Fork — integrazione upstream (0.1.28 il 21/11/2026)
 
-- Integrato upstream fino al commit bc01ff2 (0.1.24). Il fork differisce da upstream per la WebApp (grafica) e per un solo endpoint server: `GET /api/v1/home/trending` (tendenze TMDB, in `api/items.rs`). Server, autenticazione, streaming, app Android e script allineati al progetto originale.
+- Integrato upstream fino al commit 0c72155 (0.1.28). Il fork differisce da upstream per la WebApp (grafica) e per un solo endpoint server: `GET /api/v1/home/trending` (tendenze TMDB, in `api/items.rs`). Autenticazione, streaming, app Android e scanner allineati al progetto originale; il server conserva l’endpoint delle tendenze del fork.
 - Conservato il tema blu-viola e il layout del fork. Audiolibri e Live TV usano le funzioni upstream.
 - Conservata la regola Git per i fine riga LF delle migrazioni SQLite.
+- Catalogo: adottato il pannello filtri upstream (laterale su desktop, dal basso su telefono), con stile in vetro blu-viola; conservati griglia a 8, elenco, ricerca e A–Z. Rimossi i menu FilterPill sostituiti dal pannello.
+- Naming 0.1.27–0.1.28: importati parser, migrazione `0027_naming_rev.sql` e rilettura dello scanner senza modifiche locali. Alla prossima scansione completa delle serie lo scanner corregge gli abbinamenti precedenti.
+- Verifica integrazione: build web e controllo `featured.check.ts` superati; nel container 21 test naming e 131 test server superati (1 ignorato). UI verificata a 1600px e 390px con dati esportati, senza usare il database attivo. Rilascio separato su richiesta dell’utente.
 - Home "Vetro" (20/11/2026): hero a tutto schermo con carosello 3D dei titoli in evidenza, barra laterale in vetro con menu hamburger, barra delle librerie, righe in vetro e "Novità più votate". App solo scura. Progetto e piano in `docs/superpowers/`.
 
 ## Indicazioni di lavoro (dall'utente)
@@ -483,6 +486,61 @@ Aggiornati il 15/11/2026. Stato dell'installazione dell'utente: in `PROGRESS.loc
 - Nessuno in sospeso dai punti 1–4.
 
 ## Registro
+
+- 2026-11-21 — **0.1.28**: revisione di tutte le regole che leggono i nomi, misurata sui ~462k file veri (sola lettura,
+  confronto prima/dopo su ogni nome: nessun file riconosciuto bene cambia, nessuno si perde).
+  Episodi (`NAMING_REV` = 2, rilettura automatica alla prossima scansione completa): date e risoluzioni non sono
+  più numeri d'episodio (`Puntata del 24-03-1979`, `10 Bit`, `S01E01-720p`); vincono la numerazione iniziale
+  (`02 - Titolo`, `45) Titolo (HD 1080)`) e la stagione nel nome (`Bates Motel - S05 - 09`, `Stagione_1_…_Ep_106`,
+  `S2020 Puntata 3`); nuove forme: intervallo iniziale `001-002.Titolo`, `Titolo (128)`, `15)Titolo`, numero da solo
+  anche senza cartella della stagione, ` - 4 - `, `1x1`, `Claymore01`, "Puntata 5", `51ª puntata`, date
+  `GG.MM.AAAA` (episodi per data), mezzi episodi `1x02a`/`01b`/`02C` come versioni "Parte A/B" dello stesso episodio.
+  Esempi: Galaxy Express 999 da 2 episodi fusi (E999, E555) a 115; Bates Motel da 19 a 50.
+  Titoli: `()`/`(0)`/`Unknown` di Radarr e Sonarr (anno sconosciuto) tolti, anno attaccato (`Cielo1986.ITA.1080p`),
+  anni futuri restano nel titolo (`Borgman 2030`), titolo tra quadre (`[REC] (2007)`), IMDb e risoluzione dopo `_`.
+  Extra: cartella `Bonus`, `Film trailer.mkv`/`Film_trailer.mkv` (non se c'è `SxxExx`: "S00E01 Series Trailer" è uno
+  speciale). Sottotitoli: lingua letta solo dopo il nome del video (`subtitle_tags`), codici noti o nomi per intero
+  (Italiano, Inglese, English…→ ita, eng…), niente lingue finte ("le"); la scansione confronta anche lingua e forzati e
+  corregge quelli già registrati. Prova su copia del DB: non riconosciuti Serie TV 4.880 → 147, Anime SUB ITA 1.471 →
+  69, Cartoons 2.307 → 1.043, Anime ITA 1.077 → 217; 855 file riassegnati, 0 elementi vuoti. Restano soprattutto le
+  raccolte di cortometraggi con il solo anno (Walt Disney Treasures). I film già in libreria non si rileggono
+  (cambierebbe il loro raggruppamento): le regole nuove valgono per i file nuovi.
+
+- 2026-11-21 — **0.1.27**: episodi persi o letti male per colpa del trattino basso. Per `\b` della crate regex `_` è
+  una lettera: `Serie_S01E01_Titolo`, `_1x01`, `_Episodio_01` e le date `2019_09_03_` non venivano riconosciuti. Il
+  file veniva scartato in silenzio (contato solo in "non riconosciuti") oppure finiva sul numero sciolto sbagliato
+  (`100 Day Dream Home_S01E09` → E100; tutti gli episodi di "112 - Fire Squad" in un unico E112; le puntate Rai
+  `…_2400` fuse in un E2400). Ora `parse_episode` lavora sul nome con `_` → spazio e `×` → `x`; riconosce anche
+  `Season 1E01`, `SS01E01`, `S1.Ep10` e il solo numero dentro la cartella della stagione (`Season 1/7.mkv`).
+  Migrazione 0027 `libraries.naming_rev` + `scanner::NAMING_REV` (= 1): alla prima scansione completa una libreria di
+  serie rilegge i file già noti (in memoria, nessun accesso al disco) e sposta quelli che ora sono un altro episodio
+  (`reread_known`); episodi/stagioni/serie rimasti vuoti spariscono, visti/avanzamento passano all'episodio nuovo se
+  i file sono andati tutti lì. **Aumentare `NAMING_REV` a ogni modifica di `platea-naming` che cambia il risultato
+  per file già riconosciuti.** Misure sui nomi veri (sola lettura, ~318k file di serie): nessun file riconosciuto
+  bene cambia; 1.091 file letti male vengono corretti. Provato su copia del DB (coda vuota, analisi fuori fascia, rete
+  interna): non riconosciuti Serie TV 4.880 → 427, Anime SUB ITA 1.471 → 294, Cartoons 2.307 → 1.635, Anime ITA
+  1.077 → 745; 6.828 file aggiunti, 665 riassegnati, 0 elementi vuoti; "Nord Sud Ovest Est: La leggendaria storia
+  degli 883" da E6–E7 a E1–E7. Restano non riconosciuti per lo più nomi senza numero d'episodio (Walt Disney
+  Treasures, cortometraggi con solo l'anno, `1x02a`, "100ª puntata", `Claymore01`).
+  Corretto anche `Cargo.lock` della 0.1.26: il sed della versione aveva cambiato `libredox` 0.1.25 → 0.1.26
+  (inesistente, `--locked` falliva). Le versioni in `Cargo.lock` si cambiano solo sui pacchetti platea-*.
+
+- 2026-11-21 — **0.1.26**: filtri della libreria dietro un pulsante (richiesta dell'utente: le pillole della 0.1.25 non
+  bastavano). Barra: ricerca + pulsante **Filtri** (icona a cursori, stessa altezza della ricerca, blu con il numero dei
+  filtri attivi). Il pannello (`FilterSheet` in `pages/Library.tsx`) sale dal basso su telefono (maniglia, max 88dvh) e
+  scorre da destra su desktop (420px); gruppi Ordina per / Mostra / Video / Decennio / Genere come pillole a scelta
+  singola (radiogroup), applicate subito; in fondo Azzera filtri e Mostra i risultati. Esc e tocco fuori chiudono, il
+  focus torna al pulsante, la pagina sotto non scorre. Sotto la barra i filtri attivi (e l'ordinamento se non è per
+  titolo) come pillole con X; "Azzera filtri" da due in su. Riga delle lettere allineata al bordo della ricerca.
+  Provato con Playwright a 390 e 1360 px.
+
+- 2026-11-21 — **0.1.25**: pagina di una libreria ridisegnata (da telefono i cinque menu a tendina sembravano messi a
+  caso). Ora una barra sola: ricerca, poi ordinamento e filtri come pillole (`Pick` in `pages/Library.tsx`: select
+  nativo invisibile sopra la pillola, quindi su iPhone la ruota di sistema e 16px). Un filtro mostra il suo nome finché è
+  su "Tutti", poi il valore scelto in blu; "Azzera filtri" compare con almeno un filtro attivo. Desktop: ricerca e
+  pillole sulla stessa riga. ≤900px: ricerca a tutta larghezza, pillole e lettere in righe scorrevoli a filo dello
+  schermo, Azzera come X tonda subito dopo l'ordinamento. Provato con Playwright (390 px e 1360 px, nessuno scorrimento
+  orizzontale della pagina).
 
 - 2026-11-20 — **0.1.24**: statistiche delle librerie (Amministrazione › Librerie › Statistiche,
   `/admin/libraries/stats`; API `GET /api/v1/libraries/stats`, solo admin). Riepilogo (TB, durata, film, serie,
