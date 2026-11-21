@@ -128,7 +128,7 @@ export function Layout() {
   const tip = (label: string) => (open ? {} : { title: label });
   const label = (text: string) => <span className="rail__label">{text}</span>;
   return (
-    <div className={`app${isHome ? " app--home" : ""}${open ? " app--menu" : ""}`}>
+    <div className={`app${isHome ? " app--home" : ""}${inAdmin ? " app--admin" : ""}${open ? " app--menu" : ""}`}>
       <div className="rail-veil" aria-hidden onClick={() => setOpen(false)} />
       <aside id="main-menu" className={`rail${open ? " is-open" : ""}`} onMouseEnter={hoverIn} onMouseLeave={hoverOut}>
         <div className="rail__head">
