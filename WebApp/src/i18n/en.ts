@@ -130,6 +130,8 @@ const en = {
     next: "Next title",
   },
   home: {
+    trendingMovies: "Trending movies this week",
+    trendingShows: "Trending series this week",
     searchEmpty: "No results",
     searchAll: "All results for “{q}”",
     search: "Search your library",

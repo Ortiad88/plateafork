@@ -35,6 +35,7 @@ pub fn routes(api: Api) -> Api {
         .get("/api/v1/items/{id}/similar", "Libreria", Access::User, "Titoli simili: stesso tipo, generi in comune, poi voto", similar)
         .get("/api/v1/people/{id}", "Libreria", Access::User, "Una persona con i titoli della libreria in cui compare", person)
         .get("/api/v1/home", "Libreria", Access::User, "Continua a guardare, prossimi episodi, aggiunti di recente", home)
+        .get("/api/v1/home/trending", "Libreria", Access::User, "Film e serie di tendenza su TMDB questa settimana, presenti in libreria", trending)
         .get("/api/v1/search", "Libreria", Access::User, "Ricerca per titolo", search)
         .get("/api/v1/genres", "Libreria", Access::User, "Generi presenti in una libreria", genres)
         .get("/api/v1/items/{id}/missing", "Libreria", Access::User, "Episodi già usciti che mancano in libreria (serie o stagione)", missing)
@@ -869,6 +870,68 @@ async fn home(State(state): State<Shared>, user: AuthUser) -> ApiResult<Json<Val
     })))
 }
 
+/// Di tendenza su TMDB questa settimana (film e serie), limitato ai titoli in libreria visibili all'utente.
+/// L'elenco di TMDB resta in cache 6 ore; senza chiave o con TMDB irraggiungibile le liste sono vuote.
+async fn trending(State(state): State<Shared>, user: AuthUser) -> ApiResult<Json<Value>> {
+    const PAGES: u32 = 3;
+    const MAX: usize = 20;
+    let s = state.settings.get();
+    let (key, rps) = (s.metadata.tmdb_api_key.clone(), s.metadata.tmdb_requests_per_second);
+    let lf = user.library_filter("i.library_id");
+    let mut out = json!({ "movies": [], "shows": [] });
+    for (media, kind, field) in [("movie", "movie", "movies"), ("tv", "series", "shows")] {
+        let mut ids: Vec<String> = Vec::new();
+        for page in 1..=PAGES {
+            match state.tmdb.get(&key, rps, &format!("/trending/{media}/week"), &[("page", page.to_string())], "", 6 * 3_600_000).await {
+                Ok(v) => ids.extend(trending_ids(&v)),
+                Err(e) => {
+                    tracing::debug!(error = %e, "tendenze TMDB non disponibili");
+                    break;
+                }
+            }
+        }
+        if ids.is_empty() {
+            continue;
+        }
+        let marks = vec!["?"; ids.len()].join(",");
+        let sql = format!(
+            "{ITEM_SELECT} WHERE i.kind = '{kind}' AND i.available = 1 {lf}
+             AND i.id IN (SELECT item_id FROM external_ids WHERE provider = 'tmdb' AND value IN ({marks}))"
+        );
+        let mut q = sqlx::query_as::<_, ItemRow>(&sql).bind(user.user_id);
+        for id in &ids {
+            q = q.bind(id);
+        }
+        let rows: Vec<ItemRow> = q.fetch_all(&state.db.read).await?;
+        let sql = format!("SELECT item_id, value FROM external_ids WHERE provider = 'tmdb' AND value IN ({marks})");
+        let mut q = sqlx::query_as::<_, (i64, String)>(&sql);
+        for id in &ids {
+            q = q.bind(id);
+        }
+        let tmdb_of: std::collections::HashMap<i64, String> = q.fetch_all(&state.db.read).await?.into_iter().collect();
+        let ranked = rank_trending(&ids, rows.iter().filter_map(|r| tmdb_of.get(&r.id).map(|t| (t.as_str(), r))), MAX);
+        out[field] = Value::Array(ranked.into_iter().map(|r| item_json(&state, r)).collect());
+    }
+    Ok(Json(out))
+}
+
+/// Gli ID TMDB di una pagina di tendenze, nell'ordine della classifica.
+fn trending_ids(v: &Value) -> Vec<String> {
+    v["results"].as_array().map(|a| a.iter().filter_map(|r| r["id"].as_i64()).map(|id| id.to_string()).collect()).unwrap_or_default()
+}
+
+/// Ordina i titoli della libreria secondo la classifica: un titolo per ID TMDB (lo stesso film in due librerie conta una volta).
+fn rank_trending<'a, T>(ids: &[String], items: impl Iterator<Item = (&'a str, T)>, max: usize) -> Vec<T> {
+    let pos: std::collections::HashMap<&str, usize> = ids.iter().enumerate().rev().map(|(i, id)| (id.as_str(), i)).collect();
+    let mut by_rank: std::collections::BTreeMap<usize, T> = std::collections::BTreeMap::new();
+    for (tmdb, item) in items {
+        if let Some(&p) = pos.get(tmdb) {
+            by_rank.entry(p).or_insert(item);
+        }
+    }
+    by_rank.into_values().take(max).collect()
+}
+
 #[derive(Deserialize)]
 struct SearchQuery {
     q: String,
@@ -1196,6 +1259,17 @@ mod tests {
         assert_eq!(fts_query("matrix reloaded").as_deref(), Some("\"matrix\"* \"reloaded\"*"));
         assert_eq!(fts_query("\"; DROP").as_deref(), Some("\"DROP\"*"));
         assert_eq!(fts_query("  "), None);
+    }
+    #[test]
+    fn trending_order() {
+        let page = json!({ "results": [{ "id": 30 }, { "id": 10 }, { "id": 20 }, { "name": "senza id" }] });
+        let ids = trending_ids(&page);
+        assert_eq!(ids, ["30", "10", "20"]);
+        // Libreria: 10 in due copie (Film e Film 4K), 20, un titolo non in classifica.
+        let items = [("10", "Film"), ("20", "Serie"), ("10", "Film 4K"), ("99", "Altro")];
+        assert_eq!(rank_trending(&ids, items.into_iter(), 10), ["Film", "Serie"]);
+        assert_eq!(rank_trending(&ids, items.into_iter(), 1), ["Film"]);
+        assert!(trending_ids(&json!({})).is_empty());
     }
     #[test]
     fn cursor_roundtrip() {

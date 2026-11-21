@@ -41,6 +41,8 @@ export interface Library {
 /** Episodio già uscito (secondo TMDB) che non è in libreria. */
 export interface MissingEpisode { season: number; episode: number; title: string | null; overview: string | null; air_date: string | null }
 export interface Home { resume: Item[]; listening?: Item[]; next_up: Item[]; recent: { library_id: string; library_name: string; kind: string; items: Item[] }[] }
+/** Di tendenza su TMDB questa settimana, solo i titoli in libreria, nell'ordine della classifica. */
+export interface Trending { movies: Item[]; shows: Item[] }
 export type Method = "direct_play" | "remux" | "transcode";
 export interface PlaybackInfo {
   session_id: string; stream_token: string; method: Method; reasons: string[]; chain: string;

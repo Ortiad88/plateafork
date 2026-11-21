@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import type { Home as HomeData } from "../api/types";
+import type { Home as HomeData, Trending } from "../api/types";
 import { PosterCard, PosterSkeleton } from "../components/PosterCard";
 import { HeroStage } from "../components/Hero";
 import { pickFeaturedList, seriesCards, topRated } from "../lib/featured";
@@ -27,6 +27,9 @@ export default function Home() {
   const resumeRow = resume.filter((i) => !featured.some((f) => f.resume && f.item.id === i.id));
   const { data: tv } = useLiveStatus();
   const best = topRated(recent.flatMap((r) => r.items));
+  const { data: trending } = useQuery({ queryKey: ["home", "trending"], queryFn: () => api<Trending>("/api/v1/home/trending"), staleTime: 3_600_000, retry: false });
+  const trendMovies = trending?.movies.slice(0, 10) ?? [];
+  const trendShows = trending?.shows.slice(0, 10) ?? [];
   // "Novità più votate" segue "Continua a guardare" (o apre la pagina se l'utente ha tolto quella sezione).
   const shown = order.includes("resume") ? order.flatMap((s) => (s === "resume" ? ["resume", "top"] : [s])) : ["top", ...order];
   const sections: Record<string, ReactNode> = {
@@ -37,16 +40,20 @@ export default function Home() {
       </section>
     ),
     on_air: <OnAir key="on_air" />,
-    top: best.length >= 5 && (
-      <section className="section" key="top">
-        <div className="section__head"><h2 className="t-h2">{t("home.topRated")}</h2></div>
+    // Classifiche numerate: di tendenza su TMDB (film e serie); senza TMDB, le novità con il voto più alto.
+    top: (trendMovies.length + trendShows.length > 0
+      ? [["home.trendingMovies", trendMovies], ["home.trendingShows", trendShows]] as const
+      : [["home.topRated", best.length >= 5 ? best : []]] as const
+    ).map(([title, items]) => items.length > 0 && (
+      <section className="section" key={title}>
+        <div className="section__head"><h2 className="t-h2">{t(title)}</h2></div>
         <Row className="home-top">
-          {best.map((i, n) => (
+          {items.map((i, n) => (
             <div className="home-top__item" key={i.id}><span className="home-top__num" aria-hidden>{n + 1}</span><PosterCard item={i} metaOverride="" /></div>
           ))}
         </Row>
       </section>
-    ),
+    )),
     resume: resumeRow.length > 0 && (
       <section className="section" key="resume">
         <div className="section__head"><h2 className="t-h2">{t("home.resume")}</h2></div>

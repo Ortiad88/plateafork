@@ -131,6 +131,8 @@ const it = {
     next: "Titolo successivo",
   },
   home: {
+    trendingMovies: "Film di tendenza questa settimana",
+    trendingShows: "Serie di tendenza questa settimana",
     searchEmpty: "Nessun risultato",
     searchAll: "Tutti i risultati per «{q}»",
     search: "Cerca nella libreria",
