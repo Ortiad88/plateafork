@@ -8,6 +8,7 @@ import { Alert, Badge, Dialog, Empty, TextField } from "../../components/ui";
 import { useI18n, type MessageKey } from "../../i18n";
 import { JobProgress } from "../../components/JobProgress";
 
+const PAGE = typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches ? 25 : Infinity;
 const STATES = ["queued", "running", "failed", "done", "all"] as const;
 
 export default function Jobs() {
@@ -16,9 +17,9 @@ export default function Jobs() {
   const [st, setSt] = useState<(typeof STATES)[number]>("queued");
   const { data } = useQuery({ queryKey: ["admin", "jobs", st], queryFn: () => api<{ items: Job[]; counts: Record<string, number>; paused_until: number | null }>(`/api/v1/admin/jobs?state=${st}&limit=200`) });
   const [pauseOpen, setPauseOpen] = useState(false);
-  // ponytail: il server ne manda 200; se ne mostrano 25 alla volta (sul telefono 200 righe erano 14.000 px).
-  const [limit, setLimit] = useState(25);
-  useEffect(() => setLimit(25), [st]);
+  // ponytail: il server ne manda 200; sul telefono se ne mostrano 25 alla volta (200 righe erano 14.000 px).
+  const [limit, setLimit] = useState(PAGE);
+  useEffect(() => setLimit(PAGE), [st]);
   const paused = data?.paused_until ?? null;
   const resume = async () => { await api("/api/v1/admin/jobs/resume", { method: "POST" }); qc.invalidateQueries({ queryKey: ["admin", "jobs"] }); };
   return (
@@ -70,7 +71,7 @@ export default function Jobs() {
               ))}
             </tbody>
           </table>
-          {(data?.items.length ?? 0) > limit && <button type="button" className="adm-more" onClick={() => setLimit(limit + 25)}>{t("admin.jobs.showMore")}</button>}
+          {(data?.items.length ?? 0) > limit && <button type="button" className="adm-more" onClick={() => setLimit(limit + PAGE)}>{t("admin.jobs.showMore")}</button>}
         </div>
       )}
     </div>
