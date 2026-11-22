@@ -489,6 +489,23 @@ Aggiornati il 15/11/2026. Stato dell'installazione dell'utente: in `PROGRESS.loc
 
 ## Registro
 
+- 2026-11-22 — **0.1.42**: HEVC copiato in MPEG-TS per le app Jellyfin che lo chiedono. Con Bitstream E-AC3 disattivato,
+  Jellyfin per Android TV 0.20 (Fire TV) riceveva il remux HLS (HEVC copiato, E-AC3 → AAC) in fMP4: scaricava master,
+  main, init e due segmenti, poi errore del player e nuovo PlaybackInfo ogni ~1,5 s (l'app riprova, dopo 3 errori chiude).
+  Jellyfin (`StreamBuilder.GetVideoTranscodeProfile`) ordina i profili di transcodifica per punteggio e a parità tiene il
+  primo: l'app elenca TS prima di MP4, quindi Jellyfin le manda TS. Nuovo `DeviceProfile.hls_ts_video_codecs` (HEVC/H.264
+  il cui primo profilo HLS è TS, da `jellyfin_profile::convert`); in `playback::start` quei codec copiati vanno in TS anche
+  con `fmp4_always`. Web UI e Swiftfin (MP4 per primo) invariati. Non ancora visto funzionare sulla Fire TV.
+  Sull'E-AC3 in file diretto senza audio: l'utente conferma che succede anche con un server Jellyfin, quindi è il
+  dispositivo (Fire TV → TV), non Platea.
+- 2026-11-22 — **0.1.41** (solo server): lo stream senza token segue l'IP del dispositivo. Findroid apre
+  `/Videos/{id}/stream?static=true` senza token né `PlaySessionId`, quindi il permesso del PlaybackInfo lo riconosceva
+  solo dall'IP. Un utente con Findroid: stream ok per ~2 min, poi 401 a ogni richiesta (Range) mentre `Progress` col token
+  continuava a dare 204 → l'IP del telefono era cambiato (Wi-Fi/rete mobile o IPv4/IPv6). Ora il permesso tiene fino a
+  4 indirizzi (`GRANT_MAX_IPS`) e ogni rapporto `Sessions/Playing*` col token di quel PlaybackInfo, per quell'elemento,
+  aggiunge il suo IP (`follow_grant_ip`; chiavi API escluse). Test `stream_grant_follows_device_ip`.
+  Fire TV senza audio su E-AC3: confermato dal log PlaybackInfo che l'app dichiara AC3/E-AC3/DTS in bitstream (Auto) e
+  niente downmix; il server è corretto, va cambiata l'impostazione nell'app (Bitstream Dolby Digital Plus → Disabilita).
 - 2026-11-22 — Tag e release v0.1.40 (l'ultima era la v0.1.23). Da ora un tag a ogni versione.
 - 2026-11-22 — CI Android: falliva a intermittenza (33 test su 40) perché Robolectric scaricava da solo, durante i test e
   senza tentativi, i jar `android-all-instrumented` (SDK 34 dei test e SDK 35 di `compileSdk`, ~150 MB l'uno). Ora li
