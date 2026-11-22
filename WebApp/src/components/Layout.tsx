@@ -9,6 +9,7 @@ import { useSession } from "../session";
 import { useT } from "../i18n";
 import { AudioBar } from "../audio/AudioBar";
 import { useLiveStatus } from "../pages/LiveTV";
+import { InstallButton } from "./InstallButton";
 
 export function useLibraries() {
   return useQuery({ queryKey: ["libraries"], queryFn: () => api<Page<Library>>("/api/v1/libraries").then((r) => r.items), staleTime: 60_000 });
@@ -186,6 +187,7 @@ export function Layout() {
         <header className="topbar">
           <Logo />
           <div className="topbar__actions">
+            <InstallButton />
             {me?.is_admin && <NavLink to="/admin" className="icon-btn" aria-label={t("nav.admin")}><Settings /></NavLink>}
             <NavLink to="/account" className="icon-btn" aria-label={t("nav.account")}><Avatar name={me?.username ?? ""} url={me?.avatar ?? null} size={30} /></NavLink>
           </div>

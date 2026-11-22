@@ -29,7 +29,7 @@ pub fn routes(api: Api) -> Api {
         .post("/api/v1/playback/{session}/client-error", "Riproduzione", Access::User, "Errore del player (nel log del server, per la diagnosi)", client_error)
         .post("/api/v1/playback/{session}/stop", "Riproduzione", Access::User, "Fine della riproduzione", stop)
         .get("/api/v1/stream/{session}", "Riproduzione", Access::Stream, "Direct play: file originale con richieste Range", direct)
-        .get("/api/v1/hls/{session}/{file}", "Riproduzione", Access::Stream, "Playlist HLS (main.m3u8) e segmenti (N.ts)", hls)
+        .get("/api/v1/hls/{session}/{file}", "Riproduzione", Access::Stream, "Playlist HLS (master.m3u8, main.m3u8) e segmenti (N.ts)", hls)
         .get("/api/v1/subtitles/{session}/{file}", "Riproduzione", Access::Stream, "Sottotitolo in WebVTT (INDICE.vtt)", subtitle)
         .get("/api/v1/trickplay/{session}/{file}", "Riproduzione", Access::Stream, "Griglia di miniature per la barra di avanzamento (N.jpg)", trickplay)
 }
@@ -78,6 +78,7 @@ struct StreamRow {
     is_forced: i64,
     is_external: i64,
     external_path: Option<String>,
+    codec_tag: Option<String>,
 }
 
 pub struct FileInfo {
@@ -119,7 +120,8 @@ pub async fn load_file(state: &Shared, file_id: i64) -> ApiResult<FileInfo> {
         return Err(ApiError::Forbidden("Percorso non valido".into()));
     }
     let streams: Vec<StreamRow> = sqlx::query_as(
-        "SELECT stream_index, kind, codec, profile, level, bit_depth, width, height, hdr, channels, bitrate, language, title, is_default, is_forced, is_external, external_path
+        "SELECT stream_index, kind, codec, profile, level, bit_depth, width, height, hdr, channels, bitrate, language, title, is_default, is_forced, is_external,
+                external_path, codec_tag
          FROM media_streams WHERE file_id = ? ORDER BY stream_index",
     )
     .bind(file_id)
@@ -145,6 +147,7 @@ pub async fn load_file(state: &Shared, file_id: i64) -> ApiResult<FileInfo> {
                     height: s.height.unwrap_or(0) as u32,
                     hdr: s.hdr.clone(),
                     bitrate: s.bitrate.map(|b| b as u64),
+                    codec_tag: s.codec_tag.clone(),
                 })
             }
             "audio" => media.audio.push(AudioInfo {
@@ -461,6 +464,7 @@ pub async fn start(state: Shared, user: AuthUser, req: InfoReq) -> ApiResult<Val
                 width: v.width,
                 height: v.height,
                 hdr: v.hdr.is_some() && ts.enable_tonemap,
+                bitrate: file.media.bitrate,
             }),
             audio_index: decision.audio_index,
             video_action: match &decision.video {
@@ -812,11 +816,20 @@ struct TokenQuery {
 }
 
 fn session_by_token(state: &Shared, id: &str, t: Option<&str>) -> ApiResult<Arc<PlaySession>> {
+    session_matching(state, t, |s| s.id == id)
+}
+
+/// Sessione HLS di un elemento dal suo token: le app Jellyfin aprono le playlist sotto `/Videos/{id}/`.
+pub fn session_for_item(state: &Shared, item_id: i64, t: Option<&str>) -> ApiResult<Arc<PlaySession>> {
+    session_matching(state, t, |s| s.item_id == item_id)
+}
+
+fn session_matching(state: &Shared, t: Option<&str>, belongs: impl Fn(&PlaySession) -> bool) -> ApiResult<Arc<PlaySession>> {
     let t = t.ok_or(ApiError::Unauthorized)?;
     // Token sconosciuto: quasi sempre una sessione persa (server riavviato, aggiornamento). 410 come una sessione chiusa,
     // così il player la riapre da solo dalla posizione corrente invece di fermarsi con un errore.
     let s = state.sessions.by_token(t).ok_or_else(|| hls_error(HlsError::Stopped))?;
-    if s.id != id {
+    if !belongs(&s) {
         return Err(ApiError::Unauthorized);
     }
     // Account scaduto durante la riproduzione: lo stream si ferma.
@@ -850,7 +863,20 @@ async fn direct(State(state): State<Shared>, Path(id): Path<String>, Query(q): Q
 
 async fn hls(State(state): State<Shared>, Path((id, name)): Path<(String, String)>, Query(q): Query<TokenQuery>, headers: HeaderMap) -> ApiResult<Response> {
     let s = session_by_token(&state, &id, q.t.as_deref())?;
+    serve_hls(&state, &s, &name, &headers).await
+}
+
+/// Playlist principale, playlist dei segmenti, init fMP4 e segmenti di una sessione HLS. Gli indirizzi interni sono
+/// relativi, quindi valgono sia sotto `/api/v1/hls/{sessione}/` sia sotto `/Videos/{id}/` (app Jellyfin).
+pub async fn serve_hls(state: &Shared, s: &Arc<PlaySession>, name: &str, headers: &HeaderMap) -> ApiResult<Response> {
     let rt = s.hls.clone().ok_or_else(|| ApiError::BadRequest("Questa sessione è in direct play".into()))?;
+    if name == "master.m3u8" {
+        return Ok(Response::builder()
+            .header(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")
+            .header(header::CACHE_CONTROL, "no-cache")
+            .body(Body::from(rt.master_playlist(&format!("main.m3u8?t={}", s.token))))
+            .unwrap());
+    }
     if name == "main.m3u8" {
         let t = s.token.clone();
         let ext = if rt.is_fmp4() { "m4s" } else { "ts" };
@@ -862,8 +888,8 @@ async fn hls(State(state): State<Shared>, Path((id, name)): Path<(String, String
             .unwrap());
     }
     if name == "init.mp4" && rt.is_fmp4() {
-        let bytes = rt.init(&state).await.map_err(hls_error)?;
-        let (resp, sent) = crate::stream::serve_bytes(bytes, "video/mp4", "private, max-age=3600", &headers);
+        let bytes = rt.init(state).await.map_err(hls_error)?;
+        let (resp, sent) = crate::stream::serve_bytes(bytes, "video/mp4", "private, max-age=3600", headers);
         s.bytes_sent.fetch_add(sent, Ordering::Relaxed);
         return Ok(resp);
     }
@@ -875,7 +901,7 @@ async fn hls(State(state): State<Shared>, Path((id, name)): Path<(String, String
             s.position_ms.store(*start, Ordering::Relaxed);
         }
     }
-    let bytes = match rt.segment(&state, n).await {
+    let bytes = match rt.segment(state, n).await {
         Ok(b) => b,
         Err(HlsError::Busy) => {
             let mut r = ApiError::coded(StatusCode::SERVICE_UNAVAILABLE, "TranscodeBusy", HlsError::Busy.to_string()).into_response();
@@ -885,7 +911,7 @@ async fn hls(State(state): State<Shared>, Path((id, name)): Path<(String, String
         Err(e) => return Err(hls_error(e)),
     };
     let ct = if rt.is_fmp4() { "video/mp4" } else { "video/mp2t" };
-    let (resp, sent) = crate::stream::serve_bytes(bytes, ct, "private, max-age=3600", &headers);
+    let (resp, sent) = crate::stream::serve_bytes(bytes, ct, "private, max-age=3600", headers);
     s.bytes_sent.fetch_add(sent, Ordering::Relaxed);
     Ok(resp)
 }

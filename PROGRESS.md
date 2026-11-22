@@ -20,6 +20,8 @@ Le note sull'installazione dell'utente (mount, porte, librerie) stanno in `PROGR
 - Usare sempre container Docker (niente toolchain installate sull'host: Rust, Node, FFmpeg girano nei container).
 - Un `docker-compose.yml` nella root che avvia sia `Server/` sia `WebApp/`.
 - Repository GitHub privata `Platea`; fare sempre commit e push su `main`.
+- **Dal 22/11/2026: a ogni cambio di versione, dopo il push, creare e pubblicare il tag `vX.Y.Z`** (release su GitHub,
+  immagini `X.Y.Z`/`X.Y`/`latest` e APK nascono solo dai tag; dalla 0.1.24 alla 0.1.39 non erano stati messi).
 - Testare da soli le cose (build, test unitari, prove end-to-end con curl/browser nei container).
 - Tenere aggiornato il README. **Dal 15/11/2026 il README è in inglese, scritto in modo semplice (niente formule da
   intelligenza artificiale, niente grassetti a inizio elenco): una frase, app compatibili, compose d'esempio, poi il resto.**
@@ -487,6 +489,125 @@ Aggiornati il 15/11/2026. Stato dell'installazione dell'utente: in `PROGRESS.loc
 
 ## Registro
 
+- 2026-11-22 — Tag e release v0.1.40 (l'ultima era la v0.1.23). Da ora un tag a ogni versione.
+- 2026-11-22 — CI Android: falliva a intermittenza (33 test su 40) perché Robolectric scaricava da solo, durante i test e
+  senza tentativi, i jar `android-all-instrumented` (SDK 34 dei test e SDK 35 di `compileSdk`, ~150 MB l'uno). Ora li
+  risolve Gradle (configurazione `robolectricSdk` in `Android/app/build.gradle.kts`, task `robolectricJars`, con i suoi
+  tentativi) e Robolectric gira con `robolectric.offline=true`. Maven Central risponde spesso 429 ai runner di GitHub:
+  in CI i due jar stanno in una `actions/cache` con chiave sulle versioni (scaricati con `curl --retry` solo se manca) e
+  arrivano a Gradle con `-ProbolectricJarsDir`. Se si cambia Robolectric, `compileSdk` o l'SDK dei test, aggiornare le
+  versioni in `build.gradle.kts` e in `android.yml` (il nome del jar mancante compare nell'errore).
+- 2026-11-22 — **0.1.40** (solo server): HLS delle app Jellyfin con gli indirizzi di Jellyfin. Con la 0.1.39 Infuse
+  scaricava `/api/v1/hls/{s}/master.m3u8` ma risolveva `main.m3u8` sotto `/Videos/{id}/` (e ci aggiungeva `userId`).
+  Confronto col server Jellyfin (`MediaBrowser.Model/Dlna/StreamInfo.ToUrl`, `Jellyfin.Api/Helpers/DynamicHlsHelper`,
+  `DynamicHlsController`): `TranscodingUrl` = `/videos/{itemId}/master.m3u8?…PlaySessionId…`, la master rimanda
+  relativa a `main.m3u8`, la main a `hls1/main/{n}.{ext}`. Ora `TranscodingUrl` = `/Videos/{id}/master.m3u8?
+  PlaySessionId=…&t=…` e sotto `/Videos/{id}/` si servono `master.m3u8`, `main.m3u8`, `init.mp4`, `{n}.ts|m4s`
+  (`is_hls_resource`), autorizzati dal token della sessione come `/api/v1/hls` e solo per la sessione di quell'elemento
+  (`playback::session_for_item`, `playback::serve_hls` condiviso con `/api/v1/hls`); per gli altri nomi l'utente
+  dell'app si estrae solo dopo (niente query e log di autenticazione a ogni segmento). Nuovo
+  `DELETE /Videos/ActiveEncodings?playSessionId=…` (Jellyfin per Android TV lo chiama prima di cambiare traccia).
+  Tolto `hls_master_url` dalla risposta di start. Rivisti gli altri endpoint di streaming di Jellyfin: HEAD della
+  master già coperto; `Sessions/Playing/Stopped` con `PlaySessionId` ferma la conversione; `hls1/…`, `live.m3u8`,
+  `subtitles.m3u8`, `Trickplay/…/tiles.m3u8`, `Audio/{id}/master.m3u8` non servono (playlist nostre con indirizzi
+  relativi; sottotitoli esterni via DeliveryUrl; audio sempre diretto).
+  **Confermato con Infuse 8.5.10 su iPhone:** Transcodifica a 3 Mbit/s parte (master → main → segmenti TS 206, ripresa
+  dal segmento 14), `Stopped` chiude la sessione, nessun FFmpeg rimasto acceso.
+- 2026-11-22 — **0.1.39** (solo server): playlist principale HLS per le app Jellyfin. Con la 0.1.38 Infuse riceveva il
+  `TranscodingUrl`, scaricava `main.m3u8` (200) e si fermava senza chiedere segmenti. Jellyfin dà come
+  `TranscodingUrl` una `master.m3u8` con `#EXT-X-STREAM-INF`: ora c'è anche da noi (`/api/v1/hls/{s}/master.m3u8`,
+  una variante che rimanda a `main.m3u8`, `transcode::master_playlist_for` dalla `JobSpec`: BANDWIDTH dal bitrate
+  della conversione o del file — `SourceVideo.bitrate` —, RESOLUTION; niente CODECS, facoltativo e rischioso con
+  AVPlayer) e il `TranscodingUrl` di tutte le app Jellyfin punta lì (`hls_master_url` nella risposta di start).
+  Infuse fa due PlaybackInfo di fila (il secondo con `CurrentPlaySessionId` e la traccia audio): la prima conversione
+  la chiude già `start` (sessioni dello stesso dispositivo). Profili di Infuse visti nei log: nessun DirectPlayProfile,
+  TranscodingProfiles HLS TS `hevc,h264,av1` + `aac` 2 canali, sottotitoli nel manifest in vtt.
+- 2026-11-22 — **0.1.38** (solo server): "Transcodifica" di Infuse 8.5. Dalla prova dell'utente (log della 0.1.37):
+  scelta una qualità, Infuse manda `POST /Items/{id}/PlaybackInfo` con `MaxStreamingBitrate=3000000`, `IsPlayback`,
+  `AudioStreamIndex`, `SubtitleStreamIndex=-1`, `CurrentPlaySessionId`, `MediaSourceId` e un DeviceProfile senza nome;
+  alla nostra risposta senza `TranscodingUrl` non chiede nessuno stream ed esce con errore. Ora: Infuse senza
+  `MaxStreamingBitrate` → file diretto come prima; con `MaxStreamingBitrate` → `jellyfin_profile::plays_everything`
+  (accetta il file com'è, HDR/DV e sottotitoli compresi; unico limite il bitrate; HLS con i codec dei suoi
+  TranscodingProfiles, se no H.264/AAC) e la stessa strada delle altre app: sotto il limite file diretto, sopra HLS
+  con `TranscodingUrl`. Per Infuse niente `direct_play_matches` (i suoi profili non descrivono cosa riproduce).
+  Il file si carica prima di costruire il profilo, così `EnableDirectPlay=false` vale anche per Infuse. Nel log della
+  richiesta anche quanti DirectPlayProfiles e i TranscodingProfiles dell'app. Test: `infuse_quality_choice`.
+- 2026-11-22 — **0.1.37** (solo server): Infuse controllato. Codice chiuso; documentazione pubblica di Firecore
+  (support.firecore.com 360006462093, blog "Infuse 8.5 - Smarter Streaming", thread 60456 della community) dice le
+  funzioni ma non gli endpoint. Stato: Infuse 8.5.10 in modalità diretta ("Infuse-Direct"); Platea gli dà sempre il
+  file diretto, progressi e sottotitoli esterni ok. **Aperto:** dalla 8.5 Infuse chiede al server versioni
+  transcodificate (Play tenuto premuto → Transcodifica; 8.5.2 ha corretto lo stato "Direct Play" mostrato da
+  Jellyfin durante la transcodifica, quindi passa da PlaybackInfo/sessioni), ma non si sa con quale richiesta:
+  Platea a Infuse non manda mai `TranscodingUrl`, risponde 404 a `/Videos/{id}/master.m3u8` e ignora i parametri di
+  qualità su `/Videos/{id}/stream`. Per non indovinare (e non rompere il direct play che va): log
+  `app Jellyfin: richiesta PlaybackInfo` per ogni app (query e campi semplici del corpo, senza chiavi/token, nome del
+  profilo), `stream con parametri di conversione` e `app Jellyfin: risorsa video non gestita` (nomi diversi da
+  stream*). Prossimo passo: una prova di Transcodifica da Infuse, poi implementare la richiesta che si vede nei log.
+- 2026-11-22 — **0.1.36** (solo server, migrazione 0028): etichetta del codec video nell'analisi. AVPlayer (Swiftfin,
+  Safari) apre l'HEVC in MP4 solo come `hvc1`/`dvh1`; un MP4 `hev1` (trovato davvero in libreria: un episodio SDTV)
+  andava diretto e non partiva. Ora: `media_streams.codec_tag` da `codec_tag_string` di ffprobe (solo video; l'MKV
+  scrive `[0][0][0][0]` → NULL; `ProbeStream::codec_tag`); `VideoInfo.codec_tag` e `VideoCodecSupport.codec_tags`
+  in platea-playback (vuoto = tutte, etichetta sconosciuta = va bene); se l'etichetta non è ammessa niente file
+  diretto ma remux HLS col video copiato (motivo `VideoCodecTagNotSupported`), perché l'HLS etichetta già `hvc1`.
+  `VideoCodecTag EqualsAny` letto dai profili Jellyfin; `CodecTag` nelle tracce dei MediaSource. La migrazione
+  rimette in analisi solo gli HEVC non MKV già analizzati (210 file), accodando i lavori `probe_file` con lo stesso
+  `dedupe_key` del server (provata su un DB vuoto con tutte le migrazioni: niente doppioni, MKV e H.264 intatti).
+- 2026-11-22 — **0.1.35** (solo server): profili di Findroid 1.2.0 e Swiftfin 1.7.1 confrontati col codice delle app.
+  Findroid (`JellyfinRepositoryImpl.getMediaSources`) manda un profilo "Direct play all" vuoto e apre sempre
+  `/Videos/{id}/stream?static=true`, senza transcodifica: ora un profilo senza DirectPlayProfiles né
+  TranscodingProfiles dà sempre il file diretto (prima ci si arrivava solo perché la decisione falliva). Swiftfin
+  (`MediaPlayerType+AVPlayer.swift`, `+MPV.swift`, `MediaPlayerItemResolver.swift`) usa `TranscodingUrl` se c'è,
+  altrimenti il file statico; con `requiresHLS` vuole un percorso `.m3u8` (il nostro `main.m3u8` va bene). Corretti:
+  (1) AVPlayer ha un DirectPlayProfile per contenitore (AVI solo MJPEG+PCM, MP3 solo in MOV): `convert` li unisce,
+  ora `direct_play_matches` chiede contenitore, video e audio nello stesso profilo, se no niente file diretto.
+  (2) `DOVIWithSDR`/`DOVIWithHDR10`/`DOVIWithHLG` non valgono più come Dolby Vision (AVPlayer elenca sempre
+  DOVIWithSDR): DV solo con `DOVI`, il resto va con lo strato base. (3) Audio nei segmenti HLS: solo AAC, AC3, E-AC3,
+  MP3 (le app dichiarano FLAC, ALAC, TrueHD, DTS solo per fMP4; con H.264 facciamo TS). Ignorati: `VideoCodecTag`
+  hvc1/dvh1 (non salvato dall'analisi: un MP4 HEVC hev1 andrebbe diretto ad AVPlayer; l'HLS lo etichetta già hvc1),
+  `IsInterlaced`, `IsAnamorphic`. Test: `swiftfin_avplayer_profile`, `swiftfin_mpv_profile`, `findroid_empty_profile`.
+- 2026-11-22 — **0.1.34** (solo server): profilo di Jellyfin per Android TV letto come lo scrive l'app (confronto con
+  `app/src/main/java/org/jellyfin/androidtv/util/profile/deviceProfile.kt` della v0.20.0). Tre errori in
+  `jellyfin_profile::convert`: (1) un codec che il dispositivo non decodifica l'app lo mette lo stesso nel direct play
+  e lo esclude con `VideoProfile Equals "none"` (AV1, VC1, HEVC sui dispositivi vecchi): era ignorato, ora il codec
+  viene tolto; `VideoProfile NotEquals "main 10"` (AV1 senza 10 bit) → solo 8 bit. (2) L'HDR l'app lo dichiara per
+  esclusione (`VideoRangeType NotEquals "DOVIInvalid|DOVIWithEL|HDR10Plus…"` con ApplyConditions, sul codice HEVC):
+  leggevamo solo `EqualsAny`, quindi per noi nessun HDR e ogni film HDR veniva convertito con tonemapping. Ora è
+  supportato ciò che non è escluso (HLG segue l'HDR10). (3) I codec audio HLS erano l'unione dei profili TS e fMP4:
+  ora quelli del profilo TS (in fMP4 l'app accetta anche FLAC, Opus, DTS, che in TS non vanno copiati).
+  Audio: l'app mette AC3/E-AC3/DTS/TrueHD nel direct play solo se li manda in passthrough via HDMI (impostazione
+  Bitstream: Auto = se l'uscita HDMI li dichiara), non li decodifica da sola; con "Downmix to stereo" solo AAC/MP2/MP3
+  e 2 canali. Ignorati e innocui: `MaxAudioChannels` (l'app lo manda nullo), `EnableDirectStream`, `AllowAudioStreamCopy`,
+  ApplyConditions sui livelli H.264/HEVC (vince l'ultimo livello dichiarato), RefFrames. Test: `android_tv_020_profile`.
+- 2026-11-22 — **0.1.33** (solo server): log dei codec audio dichiarati dalle app Jellyfin. Un utente non sentiva
+  l'audio con Jellyfin per Android TV 0.20 su Fire TV Stick: un episodio con E-AC3 (2.0 ita, 5.1 eng) andava in
+  direct play senza audio, un film con AC3 5.1 partiva bene. Il server si fida del profilo dell'app, ma il profilo
+  non finiva nei log. Ora ogni PlaybackInfo con DeviceProfile scrive una riga `app Jellyfin: PlaybackInfo` con
+  utente, app, dispositivo, `audio_dichiarato` (codec del direct play, con i canali massimi se limitati),
+  `audio_hls`, `audio_file` (`indice:codec canali lingua`, `*` = predefinita), `traccia_chiesta` e `decisione`
+  (`audio_summary` in `jellyfin_profile.rs`). Consiglio dato all'utente: nell'app, Uscita audio → "Downmix to stereo"
+  (o Dolby Digital Plus spento sulla Fire TV).
+- 2026-11-22 — **0.1.32**: web UI come app (PWA). Service worker `WebApp/public/sw.js`: pagine sempre dalla rete,
+  senza rete `offline.html`; cache solo di `/assets/` (hash nel nome, massimo 150 file); mai API, video, immagini
+  del server o manifest. Manifest con `id`/`scope` e icona `maskable` (Android): dal logo PNG la genera il server
+  (`/api/v1/branding/icon-maskable-512.png`, logo nel 60% centrale su fondo #050608, rigenerata a ogni logo nuovo),
+  senza logo `public/icon-maskable-512.png`; con logo SVG o monogramma nessuna maskable. Pulsante "Installa l'app"
+  nella barra in alto (solo telefono: `.topbar`, iPhone/iPad e Android) accanto all'utente, nascosto se la pagina è
+  già aperta come app (`display-mode: standalone` / `navigator.standalone`) o dopo `appinstalled`. Android/Chrome:
+  prompt di sistema (`beforeinstallprompt` tenuto da `initPwa` in `lib/pwa.ts`); iPhone o browser senza prompt:
+  finestra con i passi (Condividi → Aggiungi alla schermata Home / menu ⋮ → Installa app). Niente screenshot nel
+  manifest (mostrerebbero le librerie).
+- 2026-11-22 — **0.1.31** (solo web): la fascia oraria delle analisi non restava salvata. Nel modulo della libreria
+  un valore non intero ("2-5" in una casella, "2:00") diventava `null` in silenzio (`Number` → NaN → JSON null) e
+  il salvataggio riusciva con il campo vuoto. Ora le ore accettano "2", "02", "2:00"; "2-5" nella prima casella
+  riempie entrambe; un numero non valido (anche intervallo, analisi contemporanee e al minuto) ferma il salvataggio
+  con un messaggio, e serve indicare entrambe le ore. Server verificato a parte: PATCH con 2 e 5 si salva.
+- 2026-11-22 — **0.1.30**: nella libreria (web) l'ordinamento "Data di uscita" (`sort=premiere`, dal più recente),
+  oltre ad "Anno" che guarda solo l'anno. Senza data completa vale l'anno.
+- 2026-11-22 — **0.1.29**: app Jellyfin per Roku. Entrava (login, home, ultimi aggiunti) ma libreria, ricerca e
+  riproduzione rapida davano 404: l'app chiede `/items/` con la barra finale e `/persons`, `/artists`,
+  `/items/filters` tutti minuscoli. Ora `normalize_uri` toglie la barra finale (fuori da `/api/`) e conosce anche
+  Persons, Artists, Genres, Studios, Filters, Counts e gli altri segmenti delle route. Sorgente dell'app letto da
+  github.com/jellyfin/jellyfin-roku (`source/api/sdk.bs`). Test `roku_paths_are_normalized`.
 - 2026-11-21 — **0.1.28**: revisione di tutte le regole che leggono i nomi, misurata sui ~462k file veri (sola lettura,
   confronto prima/dopo su ogni nome: nessun file riconosciuto bene cambia, nessuno si perde).
   Episodi (`NAMING_REV` = 2, rilettura automatica alla prossima scansione completa): date e risoluzioni non sono

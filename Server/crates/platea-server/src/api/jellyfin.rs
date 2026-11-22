@@ -85,6 +85,7 @@ pub fn router() -> Router<Shared> {
         .route("/Sessions/Playing", post(playing))
         .route("/Sessions/Playing/Progress", post(progress))
         .route("/Sessions/Playing/Stopped", post(stopped))
+        .route("/Videos/ActiveEncodings", delete(stop_encoding))
         .route("/Sessions/Playing/Ping", post(ping))
         .route("/Sessions/Capabilities", post(ok_empty))
         .route("/ClientLog/Document", post(client_log))
@@ -333,6 +334,22 @@ static CANONICAL: Lazy<HashMap<String, &'static str>> = Lazy::new(|| {
         "Folders",
         "Splashscreen",
         "Css",
+        "Css.css",
+        // App Jellyfin per Roku: percorsi tutti minuscoli (`/persons`, `/items/filters`).
+        "Artists",
+        "Persons",
+        "Genres",
+        "MusicGenres",
+        "Studios",
+        "Counts",
+        "Filters",
+        "Filters2",
+        "GroupingOptions",
+        "ClientLog",
+        "Document",
+        "Download",
+        "Plugins",
+        "VirtualFolders",
     ];
     words.iter().map(|w| (w.to_lowercase(), *w)).collect()
 });
@@ -345,6 +362,10 @@ pub fn normalize_uri<B>(mut req: axum::http::Request<B>) -> axum::http::Request<
         let fixed: Vec<String> =
             path.split('/').map(|seg| CANONICAL.get(&seg.to_lowercase()).map(|c| c.to_string()).unwrap_or_else(|| seg.to_string())).collect();
         let mut new_path = fixed.join("/");
+        // L'app per Roku chiede `/items/` con la barra finale: Jellyfin la accetta, axum no.
+        while new_path.len() > 1 && new_path.ends_with('/') {
+            new_path.pop();
+        }
         if let Some(rest) = new_path.strip_prefix("/emby").or_else(|| new_path.strip_prefix("/Emby")) {
             new_path = rest.to_string();
         }
@@ -1007,6 +1028,7 @@ struct StreamRow {
     is_default: i64,
     is_forced: i64,
     is_external: i64,
+    codec_tag: Option<String>,
 }
 
 /// Sorgenti multimediali per film ed episodi: Infuse usa la prima in direct play.
@@ -1020,7 +1042,8 @@ async fn media_sources(state: &Shared, item: i64) -> ApiResult<Vec<Value>> {
     let mut out = Vec::new();
     for (fid, rel, container, size, dur, br, label) in files {
         let streams: Vec<StreamRow> = sqlx::query_as(
-            "SELECT stream_index, kind, codec, profile, level, bit_depth, width, height, hdr, channels, channel_layout, bitrate, language, title, is_default, is_forced, is_external
+            "SELECT stream_index, kind, codec, profile, level, bit_depth, width, height, hdr, channels, channel_layout, bitrate, language, title, is_default, is_forced, is_external,
+                    codec_tag
              FROM media_streams WHERE file_id = ? AND kind IN ('video','audio','subtitle') ORDER BY stream_index",
         )
         .bind(fid)
@@ -1049,6 +1072,7 @@ async fn media_sources(state: &Shared, item: i64) -> ApiResult<Vec<Value>> {
                     is_default: def,
                     is_forced: forced,
                     is_external: ext_flag,
+                    codec_tag,
                 } = st;
                 let typ = match kind.as_str() {
                     "video" => "Video",
@@ -1080,6 +1104,7 @@ async fn media_sources(state: &Shared, item: i64) -> ApiResult<Vec<Value>> {
                 let o = s.as_object_mut().unwrap();
                 if kind == "video" {
                     o.insert("Profile".into(), json!(profile));
+                    o.insert("CodecTag".into(), json!(codec_tag));
                     o.insert("Level".into(), json!(level));
                     o.insert("BitDepth".into(), json!(bd));
                     o.insert("Width".into(), json!(w));
@@ -1878,17 +1903,40 @@ async fn playback_info(
     let infuse = client.to_ascii_lowercase().contains("infuse");
     let wants_transcoding = b["EnableTranscoding"].as_bool().unwrap_or(true);
     let ip = crate::auth::peer_ip(&state, &parts);
+    tracing::info!(
+        user = %user.username,
+        client = %client,
+        query = %request_params(uri.query()),
+        body = %body_params(&b),
+        profilo = %b["DeviceProfile"]["Name"].as_str().unwrap_or(if b["DeviceProfile"].is_object() { "senza nome" } else { "nessuno" }),
+        profili_direct_play = b["DeviceProfile"]["DirectPlayProfiles"].as_array().map_or(0, |a| a.len()),
+        profili_transcodifica = %b["DeviceProfile"]["TranscodingProfiles"].to_string(),
+        "app Jellyfin: richiesta PlaybackInfo"
+    );
     let direct = || {
         let play_session = crate::util::random_hex(16);
         grant_stream(&play_session, &user, id, ip);
         Json(json!({ "MediaSources": sources.clone(), "PlaySessionId": play_session }))
     };
     let Some(profile_json) = b.get("DeviceProfile").filter(|p| p.is_object()) else { return Ok(direct()) };
-    if infuse || !wants_transcoding || !matches!(row.kind.as_str(), "movie" | "episode") {
+    let max_bitrate = num("maxstreamingbitrate", "MaxStreamingBitrate").filter(|b| *b > 0).map(|b| b as u64);
+    // Infuse riproduce da sé quasi ogni formato: file diretto, salvo quando l'utente sceglie una qualità
+    // ("Transcodifica" di Infuse 8.5, che manda MaxStreamingBitrate e vuole un `TranscodingUrl`).
+    // Profilo vuoto (Findroid: "Direct play all", senza profili di direct play né di transcodifica; apre comunque il
+    // file con `static=true`): una conversione non la userebbe mai.
+    let empty = |k: &str| profile_json[k].as_array().is_none_or(|a| a.is_empty());
+    let empty_profile = !infuse && empty("DirectPlayProfiles") && empty("TranscodingProfiles");
+    if (infuse && max_bitrate.is_none()) || empty_profile || !wants_transcoding || !matches!(row.kind.as_str(), "movie" | "episode") {
         return Ok(direct());
     }
-    let max_bitrate = num("maxstreamingbitrate", "MaxStreamingBitrate").filter(|b| *b > 0).map(|b| b as u64);
-    let mut profile = super::jellyfin_profile::convert(profile_json, max_bitrate);
+    let source = b["MediaSourceId"].as_str().map(String::from).or_else(|| q.get("mediasourceid").cloned());
+    let fid = choose_file(&state, id, source.as_deref()).await?;
+    let info = crate::api::playback::load_file(&state, fid).await?;
+    let mut profile = if infuse {
+        super::jellyfin_profile::plays_everything(profile_json, &info.media, max_bitrate)
+    } else {
+        super::jellyfin_profile::convert(profile_json, max_bitrate)
+    };
     // Direct play rifiutato dall'app (Jellyfin per Android TV dopo un errore o un cambio di traccia audio): le serve un
     // `TranscodingUrl`, senza va in crash. Niente file diretto nel profilo, così si passa da HLS (remux se basta).
     let no_direct_play = b["EnableDirectPlay"].as_bool() == Some(false) || q.get("enabledirectplay").is_some_and(|v| v.eq_ignore_ascii_case("false"));
@@ -1896,9 +1944,6 @@ async fn playback_info(
         profile.containers.clear();
         profile.protocols.retain(|p| p == "hls");
     }
-    let source = b["MediaSourceId"].as_str().map(String::from).or_else(|| q.get("mediasourceid").cloned());
-    let fid = choose_file(&state, id, source.as_deref()).await?;
-    let info = crate::api::playback::load_file(&state, fid).await?;
     let audio = num("audiostreamindex", "AudioStreamIndex").map(|i| i as u32);
     let subtitle = num("subtitlestreamindex", "SubtitleStreamIndex").filter(|i| *i >= 0).map(|i| i as u32);
     let preq = platea_playback::PlaybackRequest {
@@ -1910,7 +1955,37 @@ async fn playback_info(
         server_video_encoders: crate::api::playback::allowed_encoders(&state),
         force_transcode: false,
     };
-    match platea_playback::decide(&info.media, &profile, &preq) {
+    let mut decision = platea_playback::decide(&info.media, &profile, &preq);
+    if !infuse
+        && decision.as_ref().is_ok_and(|d| d.method == platea_playback::Method::DirectPlay)
+        && !super::jellyfin_profile::direct_play_matches(profile_json, &info.media, audio)
+    {
+        // Contenitore, video e audio ammessi ma da profili diversi: niente file diretto.
+        profile.containers.clear();
+        decision = platea_playback::decide(&info.media, &profile, &preq);
+    }
+    // Cosa l'app dice di saper riprodurre e cosa ha il file: senza, un "niente audio" sulla TV non si spiega dai log.
+    let tracks: Vec<String> = info
+        .media
+        .audio
+        .iter()
+        .map(|a| format!("{}:{} {}ch {}{}", a.index, a.codec, a.channels, a.language.as_deref().unwrap_or("?"), if a.default { "*" } else { "" }))
+        .collect();
+    tracing::info!(
+        user = %user.username,
+        client = %client,
+        device = %auth_fields(headers).get("device").cloned().unwrap_or_default(),
+        audio_dichiarato = %super::jellyfin_profile::audio_summary(&profile),
+        audio_hls = %profile.hls_audio_codecs.join(", "),
+        audio_file = %tracks.join(", "),
+        traccia_chiesta = ?audio,
+        decisione = %match &decision {
+            Ok(d) => format!("{:?} {:?}", d.method, d.reasons),
+            Err(e) => format!("errore: {e:?}"),
+        },
+        "app Jellyfin: PlaybackInfo"
+    );
+    match decision {
         Ok(d) if d.method == platea_playback::Method::DirectPlay => return Ok(direct()),
         Err(_) => return Ok(direct()),
         Ok(_) => {}
@@ -1930,8 +2005,13 @@ async fn playback_info(
         explicit_quality: true,
     };
     let r = crate::api::playback::start(state.clone(), user.clone(), req).await?;
-    let Some(hls) = r["hls_url"].as_str() else { return Ok(direct()) };
+    if r["hls_url"].is_null() {
+        return Ok(direct());
+    }
+    // Come Jellyfin (`StreamInfo.ToUrl`): la playlist principale sotto `/Videos/{id}/`, che rimanda con indirizzi
+    // relativi a `main.m3u8` e ai segmenti. Infuse risolve gli indirizzi da lì, non dall'URL che ha scaricato.
     let session = r["session_id"].as_str().unwrap_or_default().to_string();
+    let hls = format!("/Videos/{}/master.m3u8?PlaySessionId={}&t={}", item_guid(&state, id), session, r["stream_token"].as_str().unwrap_or_default());
     let mut src = sources.iter().find(|s| s["Id"].as_str() == Some(state.ids.encode(fid).as_str())).cloned().unwrap_or_else(|| sources[0].clone());
     let fmp4 = r["chain"].as_str().is_some_and(|c| c.contains("fMP4"));
     if let Some(o) = src.as_object_mut() {
@@ -2036,6 +2116,50 @@ impl axum::extract::FromRequestParts<Shared> for StreamUser {
     }
 }
 
+/// Risorse HLS servite sotto `/Videos/{id}/`, come in Jellyfin: playlist principale, playlist dei segmenti, init
+/// fMP4 e segmenti numerati.
+fn is_hls_resource(name: &str) -> bool {
+    matches!(name, "master.m3u8" | "main.m3u8" | "init.mp4")
+        || name.strip_suffix(".ts").or_else(|| name.strip_suffix(".m4s")).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Parametri di una richiesta per il log, senza chiavi né token.
+fn request_params(query: Option<&str>) -> String {
+    query
+        .unwrap_or("")
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|p| p.split_once('=').unwrap_or((p, "")))
+        .filter(|(k, _)| !is_secret(k))
+        .map(|(k, v)| format!("{k}={}", urlencoding::decode(v).unwrap_or_default()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Campi semplici del corpo di PlaybackInfo per il log (il DeviceProfile ha già la sua riga).
+fn body_params(b: &Value) -> String {
+    b.as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, v)| !is_secret(k) && !v.is_object() && !v.is_array() && !v.is_null())
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn is_secret(key: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    k.contains("key") || k.contains("token")
+}
+
+/// Parametri di conversione che Jellyfin accetta su `/Videos/{id}/stream` senza `static=true`. Platea manda sempre il
+/// file: chi li usa va visto nei log.
+fn transcoding_params(query: Option<&str>) -> bool {
+    const KEYS: [&str; 8] =
+        ["videobitrate", "audiobitrate", "videocodec", "audiocodec", "maxwidth", "maxheight", "maxstreamingbitrate", "transcodingmaxaudiochannels"];
+    query.unwrap_or("").split('&').filter_map(|p| p.split('=').next()).any(|k| KEYS.contains(&k.to_ascii_lowercase().as_str()))
+}
+
 async fn choose_file(state: &Shared, item: i64, source: Option<&str>) -> ApiResult<i64> {
     if let Some(fid) = source.and_then(|s| state.ids.decode(s)) {
         let ok: Option<i64> =
@@ -2058,6 +2182,9 @@ async fn do_stream(state: &Shared, user: &AuthUser, item: &str, uri: &Uri, metho
     }
     let id = item_id(state, item)?;
     crate::api::items::load_item(state, user, id).await?;
+    if transcoding_params(uri.query()) {
+        tracing::info!(user = %user.username, path = %uri.path(), query = %request_params(uri.query()), "stream con parametri di conversione: si manda il file originale");
+    }
     let source = uri.query().and_then(|q| {
         q.split('&').find_map(|p| {
             let (k, v) = p.split_once('=')?;
@@ -2098,18 +2225,20 @@ async fn stream(
     do_stream(&state, &user, &item, &uri, &method, &headers).await
 }
 
-async fn stream_named(
-    State(state): State<Shared>,
-    StreamUser(user): StreamUser,
-    Path((item, name)): Path<(String, String)>,
-    uri: Uri,
-    method: Method,
-    headers: HeaderMap,
-) -> ApiResult<Response> {
+async fn stream_named(State(state): State<Shared>, Path((item, name)): Path<(String, String)>, mut parts: axum::http::request::Parts) -> ApiResult<Response> {
+    // Playlist e segmenti di una conversione (`TranscodingUrl`): li autorizza il token della sessione, come in
+    // `/api/v1/hls`, perché i player li chiedono senza le intestazioni dell'app.
+    if is_hls_resource(&name) {
+        let t = crate::auth::query_param(&parts, "t");
+        let s = crate::api::playback::session_for_item(&state, item_id(&state, &item)?, t.as_deref())?;
+        return crate::api::playback::serve_hls(&state, &s, &name, &parts.headers).await;
+    }
+    let StreamUser(user) = <StreamUser as axum::extract::FromRequestParts<Shared>>::from_request_parts(&mut parts, &state).await?;
     if !name.to_lowercase().starts_with("stream") {
+        tracing::info!(user = %user.username, path = %parts.uri.path(), query = %request_params(parts.uri.query()), "app Jellyfin: risorsa video non gestita");
         return Err(ApiError::not_found("Risorsa"));
     }
-    do_stream(&state, &user, &item, &uri, &method, &headers).await
+    do_stream(&state, &user, &item, &parts.uri, &parts.method, &parts.headers).await
 }
 
 async fn subtitle_offset(
@@ -2267,6 +2396,17 @@ async fn progress(State(state): State<Shared>, user: AuthUser, Json(r): Json<Pla
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `DELETE /Videos/ActiveEncodings?deviceId=…&playSessionId=…`: Jellyfin per Android TV ferma così la conversione
+/// prima di chiederne un'altra (cambio di traccia audio o sottotitoli).
+async fn stop_encoding(State(state): State<Shared>, user: AuthUser, parts: axum::http::request::Parts) -> StatusCode {
+    let session = crate::auth::query_param(&parts, "playSessionId").and_then(|p| state.sessions.get(&p)).filter(|s| s.user_id == user.user_id);
+    if let Some(s) = session {
+        COMPAT_SESSIONS.lock().unwrap().retain(|_, v| *v != s.id);
+        stop_session(&state, &s.id).await;
+    }
+    StatusCode::NO_CONTENT
+}
+
 async fn stopped(State(state): State<Shared>, user: AuthUser, Json(r): Json<PlayReport>) -> ApiResult<StatusCode> {
     if let Some(s) = report(&state, &user, &r).await? {
         COMPAT_SESSIONS.lock().unwrap().retain(|_, v| *v != s.id);
@@ -2331,6 +2471,40 @@ async fn fav_del(State(s): State<Shared>, u: AuthUser, Path(i): Path<String>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hls_resources_under_videos() {
+        for n in ["master.m3u8", "main.m3u8", "init.mp4", "0.ts", "123.m4s"] {
+            assert!(is_hls_resource(n), "{n}");
+        }
+        for n in ["stream", "stream.mkv", ".ts", "a1.ts", "live.m3u8"] {
+            assert!(!is_hls_resource(n), "{n}");
+        }
+    }
+
+    #[test]
+    fn log_params_hide_secrets() {
+        let q = Some("static=true&api_key=abc&MediaSourceId=x1&X-Emby-Token=t&VideoBitrate=4000000");
+        assert_eq!(request_params(q), "static=true MediaSourceId=x1 VideoBitrate=4000000");
+        assert!(transcoding_params(q));
+        assert!(!transcoding_params(Some("static=true&MediaSourceId=x1")));
+        let b = json!({ "UserId": "u", "MaxStreamingBitrate": 8000000, "EnableDirectPlay": false, "DeviceProfile": {}, "AccessToken": "t" });
+        assert_eq!(body_params(&b), "UserId=\"u\" MaxStreamingBitrate=8000000 EnableDirectPlay=false");
+    }
+
+    #[test]
+    fn roku_paths_are_normalized() {
+        let norm = |u: &str| {
+            let req = axum::http::Request::builder().uri(u).body(()).unwrap();
+            normalize_uri(req).uri().to_string()
+        };
+        assert_eq!(norm("/items/?searchTerm=x&limit=5"), "/Items?searchTerm=x&limit=5");
+        assert_eq!(norm("/persons?searchTerm=x"), "/Persons?searchTerm=x");
+        assert_eq!(norm("/artists"), "/Artists");
+        assert_eq!(norm("/items/filters"), "/Items/Filters");
+        assert_eq!(norm("/"), "/");
+        assert_eq!(norm("/api/v1/items/"), "/api/v1/items/");
+    }
 
     #[test]
     fn strip_nulls_recursive() {
