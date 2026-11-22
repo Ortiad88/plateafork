@@ -4,6 +4,9 @@ import { imageUrl } from "../api/client";
 import type { Item } from "../api/types";
 import { useI18n } from "../i18n";
 
+// Sul telefono le locandine sono larghe ~110 px: basta chiedere al server immagini più piccole.
+const PHONE = typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches;
+
 /** Locandina 2:3 (miniatura 16:9 per gli episodi, copertina quadrata per gli audiolibri). Il fondo è il colore segnaposto finché l'immagine non arriva. */
 /** `overlay`: al passaggio del mouse un riquadro in vetro con voto, anno e durata (catalogo). */
 export function PosterCard({ item, wide = false, to, metaOverride, overlay = false }: { item: Item; wide?: boolean; to?: string; metaOverride?: string; overlay?: boolean }) {
@@ -31,7 +34,7 @@ export function PosterCard({ item, wide = false, to, metaOverride, overlay = fal
   return (
     <Link to={to ?? `/item/${item.id}`} className="pl-poster">
       <div className={`pl-poster__art${wide ? " wide" : ""}${square ? " square" : ""}`} style={{ background: item.images.poster_color ?? undefined }}>
-        {src && <img src={imageUrl(src, wide ? 400 : 300)} alt="" loading="lazy" decoding="async" onLoad={(e) => (e.currentTarget.style.opacity = "1")} style={{ opacity: 0 }} />}
+        {src && <img src={imageUrl(src, PHONE ? (wide ? 240 : 170) : wide ? 400 : 300)} alt="" loading="lazy" decoding="async" onLoad={(e) => (e.currentTarget.style.opacity = "1")} style={{ opacity: 0 }} />}
         {progress > 0 && (
           <div className="pl-poster__progress"><span style={{ width: `${progress * 100}%` }} /></div>
         )}

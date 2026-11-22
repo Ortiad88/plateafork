@@ -327,6 +327,9 @@ button.admin-library__badge { cursor: pointer; }
   .stage__actions .stage__info { width: 48px; }
 }
 @media (max-width: 480px) {
+  /* Telefono: hero a circa metà schermo, così «Continua a guardare» si vede subito. */
+  .stage { --stage-h: clamp(360px, 50vh, 460px); }
+  .stage__overview { display: none; }
   .stage__actions { flex-wrap: nowrap; gap: 8px; }
   .stage__actions .pl-btn:not(.stage__info) { flex: 1 1 0; min-width: 0; padding: 0 12px; justify-content: center; font-size: 14.5px; white-space: nowrap; }
   .stage__actions .stage__info { flex: none; }
@@ -491,6 +494,12 @@ button.admin-library__badge { cursor: pointer; }
 @media (max-width: 900px) {
   .home-top__num { font-size: 96px; margin-right: -14px; }
   .home-top__item .pl-poster { width: 112px; }
+}
+@media (max-width: 480px) {
+  /* Tre titoli per schermata, con i numeri interi. */
+  .home-top__num { position: relative; z-index: 1; font-size: 72px; margin-right: -22px; margin-bottom: 40px; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.7)); }
+  .home-top__item .pl-poster { width: 96px; }
+  .home-top__item .pl-poster__title { font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) { .home .pl-poster, .home .pl-poster__art { transition: none; } }
 
@@ -977,3 +986,80 @@ a.title__eyebrow:hover { background: rgba(40, 60, 96, 0.6); }
 
 @media (min-width:371px) and (max-width:430px) { .player__controls .player__btn { width:30px; } .player__time { font-size:9px; } }
 @media (max-width:370px) { .player__controls { flex-wrap:wrap; } .player__panel,.player__upnext { bottom:calc(165px + env(safe-area-inset-bottom)); } }
+
+/* Telefono: «Riproduci» subito in vista, trama su 2 righe, episodi in elenco compatto. */
+.title__readmore { display: none; }
+@media (max-width: 600px) {
+  .title__backdrop { height: 62vh; }
+  .title__head { padding-top: 22vh; }
+  .title__info { display: flex; flex-direction: column; }
+  .title__info > * { order: 1; }
+  .title__info > .title__overview, .title__info > .title__readmore { order: 3; }
+  .title__info > :is(.title__genres, .title__progress, .title__credits, .pl-alert) { order: 4; }
+  .title__info > .title__actions { order: 2; margin-bottom: 16px; }
+  .title__tagline { display: none; }
+  .title__overview { margin: 0; font-size: 14.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .title__overview.is-open { display: block; }
+  .title__readmore { display: block; align-self: flex-start; margin: 4px 0 14px; padding: 6px 0; border: 0; background: none; color: var(--pal-accent); font: 600 14px var(--font-sans); cursor: pointer; }
+  .title__readmore:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+  .title__actions { display: flex; flex-wrap: wrap; }
+  .title__actions > .title__play { flex: 1 1 100%; }
+  .title__actions > .pl-btn:not(.title__play) { flex: 1 1 0; min-width: 0; padding: 0 12px; justify-content: center; white-space: nowrap; }
+  .title__actions > .title__tools { flex: none; }
+  .title__episodes { gap: 0; }
+  .title__ep { padding: 8px 0; border-radius: 0; border-width: 0 0 1px; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .title__ep:hover { transform: none; box-shadow: none; }
+  .title__ep-link { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 12px; align-items: center; }
+  .title__still { border-radius: 10px; }
+  .title__ep-num { left: 6px; top: 6px; padding: 1px 7px; font-size: 11px; border-radius: 7px; }
+  .title__ep-seen { right: 6px; top: 6px; width: 20px; height: 20px; }
+  .title__ep-seen svg { width: 12px; height: 12px; }
+  .title__ep-bar { left: 0; right: 0; bottom: 0; height: 3px; border-radius: 0; }
+  .title__ep-text { padding: 0; }
+  .title__ep-head { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .title__ep-head b { font-size: 14px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .title__ep-head span { font-size: 12.5px; }
+  .title__ep-text p { display: none; }
+  .title__ep-play { top: 8px; left: 0; width: 132px; border-radius: 10px; }
+  .title__ep-play svg { width: 40px; height: 40px; padding: 12px; opacity: 1; }
+  .title__ep-off { top: auto; bottom: 14px; right: 0; }
+}
+
+/* Player da telefono: barra del tempo spessa, orari leggibili su una riga propria, pulsanti con area di tocco ampia. */
+@media (max-width: 720px) {
+  .player__bottom { padding: 14px 12px 8px; }
+  .player__bar { padding: 8px 0; margin: -8px 0; }
+  .player__track { height: 8px; border-radius: 8px; }
+  .player__thumb { width: 20px; height: 20px; margin: -10px 0 0 -10px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--pal-accent) 33%, transparent); }
+  .player__controls { flex-wrap: wrap; justify-content: space-between; gap: 0; }
+  .player__controls::before { content: ""; order: 3; flex-basis: 100%; height: 6px; }
+  .player__controls > * { order: 4; }
+  .player__controls > .player__time { order: 0; margin: 6px 0 0; font-size: 13px; color: #dbe6f4; font-variant-numeric: tabular-nums; }
+  .player__controls > .spacer { order: 1; flex: 1; }
+  .player__controls > .player__remaining { order: 2; display: inline; margin: 6px 0 0; font-size: 13px; }
+  .player__controls .player__btn { flex: 1 1 0; width: auto; max-width: 48px; height: 44px; }
+  .player__controls .player__btn svg { width: 21px; height: 21px; }
+  .player__controls .player__btn.player__dock-play { flex: none; width: 44px; height: 44px; border-radius: 50%; }
+  .player__volume { display: none; }
+  .player__panel, .player__upnext { bottom: calc(150px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 430px) { .player__controls .player__btn:not(.player__dock-play) { width: auto; } .player__time { font-size: 13px; } }
+
+.search-page__all { display: block; width: 100%; height: 44px; margin-top: 12px; border: 1px solid var(--glass-edge); border-radius: 14px; background: rgba(255, 255, 255, 0.06); color: #fff; font: 600 14px var(--font-sans); cursor: pointer; }
+.search-page__all:hover { background: rgba(255, 255, 255, 0.12); }
+.search-page__all:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 600px) {
+  /* Miglior risultato compatto: locandina piccola a sinistra, titolo e pulsante a destra. */
+  .search-best { grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 10px; border-radius: 20px; }
+  .search-best__poster { display: block; border-radius: 12px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5); }
+  .search-best__info p { display: none; }
+  .search-best__logo { max-height: 46px; margin-bottom: 6px; }
+  .search-best__info h3 { font-size: 20px; }
+  .search-best__meta { font-size: 13px; margin-bottom: 8px; }
+  .search-best__actions .pl-btn { height: 40px; padding: 0 16px; font-size: 14px; }
+}
+@media (max-width: 900px) {
+  /* Lettere A–Z grandi abbastanza per il dito; «torna su» in vetro, piccolo, sopra la barra in basso. */
+  .catalogue__az button { width: 36px; height: 36px; font-size: 13px; }
+  .back-to-top { width: 40px; height: 40px; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); border-color: var(--glass-edge); background: color-mix(in srgb, var(--pal-glass) 70%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+}

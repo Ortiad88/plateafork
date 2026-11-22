@@ -336,3 +336,16 @@ body:has(.app--admin) .dialog {
   .pal-editor { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { .pal-card { transition: none; } .pal-card:hover { transform: none; } }
+
+.adm-more { display: block; width: calc(100% - 24px); height: 44px; margin: 12px; border: 1px solid var(--glass-edge); border-radius: 14px; background: rgba(255, 255, 255, 0.06); color: #fff; font: 600 14px var(--font-sans); cursor: pointer; }
+.adm-more:hover { background: rgba(255, 255, 255, 0.12); }
+.adm-more:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Panoramica sul telefono: riquadri due per riga. */
+@media (max-width: 700px) {
+  .app--admin .main .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .app--admin .main .adm-stat { padding: 12px; }
+  .app--admin .main .adm-stat .t-numeral { font-size: 22px; }
+  .app--admin .main .adm-stat .pl-eyebrow { font-size: 11px; }
+  .app--admin .main .adm-stat .t-small { font-size: 11.5px; }
+  .app--admin .main .adm-stat__icon { width: 32px; height: 32px; }
+}

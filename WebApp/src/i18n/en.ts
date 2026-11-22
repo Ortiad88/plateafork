@@ -230,6 +230,7 @@ const en = {
     none: "No titles with this person in the libraries you can see.",
   },
   search: {
+    seeAll: "See all ({count})",
     label: "Search",
     placeholder: "Title of a movie or a show",
     none: "No results for “{q}”.",
@@ -249,6 +250,8 @@ const en = {
     kindSeries: "Series",
   },
   item: {
+    more: "More",
+    less: "Less",
     directedBy: "Directed by {name}",
     quality: "Quality",
     watchedCount: "{watched} of {total} episodes watched",
@@ -866,6 +869,7 @@ const en = {
       reject: "Discard this candidate",
     },
     jobs: {
+      showMore: "Show more",
       title: "Jobs",
       clearFailed: "Clear failed",
       pause: "Pause",

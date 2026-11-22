@@ -304,6 +304,7 @@ export default function ItemPage() {
   const { t, tag, duration, date, num } = useI18n();
   const [season, setSeason] = useState<string | null>(null);
   const [trailer, setTrailer] = useState<{ key: string; name: string | null } | null>(null);
+  const [fullOverview, setFullOverview] = useState(false);
   const [fileIdx, setFileIdx] = useState(0);
   const [dialog, setDialog] = useState<"identify" | "edit" | "playlist" | "collection" | "renameCollection" | "deleteCollection" | null>(null);
   const { data: item, error } = useQuery({ queryKey: ["item", id], queryFn: () => api<ItemDetail>(`/api/v1/items/${id}`) });
@@ -435,7 +436,8 @@ export default function ItemPage() {
             <div className="title__genres">{item.genres.map((g) => <Link key={g} to={`/browse?genre=${encodeURIComponent(g)}`}>{g}</Link>)}</div>
           )}
           {me?.permissions.expired && <Alert tone="warning">{t("item.expired")}</Alert>}
-          {item.overview && <p className="title__overview">{item.overview}</p>}
+          {item.overview && <p className={`title__overview${fullOverview ? " is-open" : ""}`}>{item.overview}</p>}
+          {item.overview && <button type="button" className="title__readmore" aria-expanded={fullOverview} onClick={() => setFullOverview(!fullOverview)}>{t(fullOverview ? "item.less" : "item.more")}</button>}
           <div className="title__actions">
             {canPlay && <button className="pl-btn pl-btn--primary title__play" onClick={play}><Play fill="currentColor" />{playbackLabel}</button>}
             {item.kind !== "collection" && (

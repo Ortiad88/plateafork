@@ -51,7 +51,9 @@ export function mediaUrl(path: string | null | undefined): string | undefined {
 export function imageUrl(path: string | null | undefined, width?: number): string | undefined {
   const u = mediaUrl(path);
   if (!u || !width) return u;
-  return `${u}${u.includes("?") ? "&" : "?"}w=${Math.round(width * Math.min(window.devicePixelRatio || 1, 2))}`;
+  // Un'immagine non è mai più larga dello schermo: sul telefono gli sfondi da 1600 diventano ~400 (×2 per i retina).
+  const w = Math.min(width, Math.ceil(window.innerWidth * 1.1));
+  return `${u}${u.includes("?") ? "&" : "?"}w=${Math.round(w * Math.min(window.devicePixelRatio || 1, 2))}`;
 }
 
 export class ApiError extends Error {

@@ -94,7 +94,7 @@ export default function Playlists() {
           <h1 className="catalogue__name">{t("nav.playlists")}</h1>
           <div className="catalogue__count">{data ? t("playlistGlass.countLists", { count: data.length }) : t("playlistGlass.subtitle")}</div>
         </div>
-        {newBtn}
+        {data?.length !== 0 && newBtn}
       </header>
       {data && data.length === 0 && (
         <div className="plg-empty">

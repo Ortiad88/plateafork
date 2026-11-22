@@ -231,6 +231,7 @@ const it = {
     none: "Nessun titolo di questa persona nelle librerie che puoi vedere.",
   },
   search: {
+    seeAll: "Vedi tutti ({count})",
     label: "Cerca",
     placeholder: "Titolo di un film o di una serie",
     none: "Nessun risultato per «{q}».",
@@ -250,6 +251,8 @@ const it = {
     kindSeries: "Serie",
   },
   item: {
+    more: "Altro",
+    less: "Meno",
     directedBy: "Regia di {name}",
     quality: "Qualità",
     watchedCount: "{watched} di {total} episodi visti",
@@ -867,6 +870,7 @@ const it = {
       reject: "Scarta questo candidato",
     },
     jobs: {
+      showMore: "Mostra altri",
       title: "Lavori",
       clearFailed: "Svuota i non riusciti",
       pause: "Metti in pausa",

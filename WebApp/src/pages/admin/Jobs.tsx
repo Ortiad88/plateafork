@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Pause, Play, RotateCcw } from "lucide-react";
@@ -16,6 +16,9 @@ export default function Jobs() {
   const [st, setSt] = useState<(typeof STATES)[number]>("queued");
   const { data } = useQuery({ queryKey: ["admin", "jobs", st], queryFn: () => api<{ items: Job[]; counts: Record<string, number>; paused_until: number | null }>(`/api/v1/admin/jobs?state=${st}&limit=200`) });
   const [pauseOpen, setPauseOpen] = useState(false);
+  // ponytail: il server ne manda 200; se ne mostrano 25 alla volta (sul telefono 200 righe erano 14.000 px).
+  const [limit, setLimit] = useState(25);
+  useEffect(() => setLimit(25), [st]);
   const paused = data?.paused_until ?? null;
   const resume = async () => { await api("/api/v1/admin/jobs/resume", { method: "POST" }); qc.invalidateQueries({ queryKey: ["admin", "jobs"] }); };
   return (
@@ -46,7 +49,7 @@ export default function Jobs() {
           <table className="table">
             <thead><tr><th>{t("admin.jobs.kind")}</th><th>{t("admin.jobs.detail")}</th><th>{t("admin.jobs.status")}</th><th>{t("admin.jobs.when")}</th><th /></tr></thead>
             <tbody>
-              {data?.items.map((j) => (
+              {data?.items.slice(0, limit).map((j) => (
                 <tr key={j.id}>
                   <td className="t-label" style={{ whiteSpace: "nowrap" }}>{t(`admin.jobs.kinds.${j.kind}` as MessageKey)}</td>
                   <td className="job-subject">
@@ -67,6 +70,7 @@ export default function Jobs() {
               ))}
             </tbody>
           </table>
+          {(data?.items.length ?? 0) > limit && <button type="button" className="adm-more" onClick={() => setLimit(limit + 25)}>{t("admin.jobs.showMore")}</button>}
         </div>
       )}
     </div>

@@ -30,6 +30,10 @@ function useRecent(): [string[], (q: string) => void] {
   return [list, add];
 }
 
+// Sul telefono ogni libreria mostra 6 titoli e «Vedi tutti»: 100 risultati di fila erano una pagina infinita.
+const PHONE = typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches;
+const PHONE_LIMIT = PHONE ? 6 : Infinity;
+
 export default function Search() {
   const { t, duration, num } = useI18n();
   const nav = useNavigate();
@@ -39,6 +43,8 @@ export default function Search() {
   const [q, setQ] = useState(() => params.get("q") ?? "");
   const [debounced, setDebounced] = useState(() => (params.get("q") ?? "").trim());
   const [kind, setKind] = useState<Kind>("all");
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
+  useEffect(() => setOpenGroups([]), [debounced]);
   const [recent, addRecent] = useRecent();
   useEffect(() => {
     const h = setTimeout(() => {
@@ -138,8 +144,11 @@ export default function Search() {
               <section key={g.id} className="search-page__section">
                 <h2>{g.name}<small>{t("search.results", { count: g.items.length })}</small></h2>
                 <div className="catalogue__grid">
-                  {g.items.map((i) => <PosterCard key={i.id} item={i} overlay={i.kind !== "episode"} wide={i.kind === "episode"} metaOverride={i.kind === "episode" ? undefined : ""} />)}
+                  {(openGroups.includes(g.id) ? g.items : g.items.slice(0, PHONE_LIMIT)).map((i) => <PosterCard key={i.id} item={i} overlay={i.kind !== "episode"} wide={i.kind === "episode" && !PHONE} metaOverride={i.kind === "episode" ? undefined : ""} />)}
                 </div>
+                {!openGroups.includes(g.id) && g.items.length > PHONE_LIMIT && (
+                  <button type="button" className="search-page__all" onClick={() => setOpenGroups([...openGroups, g.id])}>{t("search.seeAll", { count: g.items.length })}</button>
+                )}
               </section>
             ))}
           </>}
