@@ -446,6 +446,7 @@ pub async fn files_json(state: &Shared, item_id: i64) -> ApiResult<Vec<Value>> {
 async fn detail(State(state): State<Shared>, user: AuthUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let iid = decode(&state, &id)?;
     let row = load_item(&state, &user, iid).await?;
+    crate::probe::prefetch(&state, user.user_id, iid, true);
     let mut v = item_json(&state, &row);
     let (tagline, trailers, manual): (Option<String>, Option<String>, bool) =
         sqlx::query_as("SELECT tagline, trailers, kind = 'collection' AND COALESCE(match_key, '') LIKE 'manual:%' FROM items WHERE id = ?")

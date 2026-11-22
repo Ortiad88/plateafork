@@ -418,6 +418,96 @@ pub async fn ensure_probed(state: &Shared, file_id: i64) -> anyhow::Result<()> {
     }
 }
 
+/// Analisi in anticipo, in sottofondo, dei file che si stanno per guardare: aprendo la scheda di un film o di un
+/// episodio (lui e i 2 successivi), di una serie o di una stagione (i primi 3 episodi non ancora visti), e
+/// all'avvio di un episodio (i 2 successivi). Quando si preme Riproduci l'analisi è già fatta: niente attesa di
+/// ffprobe sul cloud. Non passa dalla coda: fasce orarie e tetti per minuto valgono per l'analisi di massa, non
+/// per un titolo che qualcuno ha davanti. Al massimo 2 analisi insieme, lo stesso file mai due volte.
+pub fn prefetch(state: &Shared, user_id: i64, item_id: i64, include_self: bool) {
+    static SLOTS: once_cell::sync::Lazy<std::sync::Arc<tokio::sync::Semaphore>> =
+        once_cell::sync::Lazy::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(2)));
+    static IN_FLIGHT: once_cell::sync::Lazy<std::sync::Mutex<std::collections::HashSet<i64>>> = once_cell::sync::Lazy::new(Default::default);
+    let st = state.clone();
+    tokio::spawn(async move {
+        let files = match prefetch_targets(&st.db, user_id, item_id, include_self).await {
+            Ok(f) => f,
+            Err(e) => {
+                tracing::debug!(error = %e, "analisi in anticipo: ricerca dei file non riuscita");
+                return;
+            }
+        };
+        for fid in files {
+            if !IN_FLIGHT.lock().unwrap().insert(fid) {
+                continue;
+            }
+            let (st, slots) = (st.clone(), SLOTS.clone());
+            tokio::spawn(async move {
+                if let Ok(_permit) = slots.acquire_owned().await {
+                    let t0 = std::time::Instant::now();
+                    // Come il lavoro in coda (keyframe dal contenitore, errori salvati): quello in coda poi trova "done".
+                    match probe_file_job(&st, fid).await {
+                        Ok(()) => tracing::debug!(file_id = fid, ms = t0.elapsed().as_millis() as u64, "analisi in anticipo completata"),
+                        Err(e) => tracing::debug!(file_id = fid, error = %e, "analisi in anticipo non riuscita"),
+                    }
+                }
+                IN_FLIGHT.lock().unwrap().remove(&fid);
+            });
+        }
+    });
+}
+
+/// File da analizzare in anticipo per un elemento (vedi `prefetch`): al massimo 3, nell'ordine degli episodi.
+/// Una query per tipo, ognuna sul suo indice (`media_files_item`, `items_children`): con centinaia di migliaia di
+/// file in attesa una sola query con gli OR li scorrerebbe tutti a ogni scheda aperta.
+pub async fn prefetch_targets(db: &crate::db::Db, user_id: i64, item_id: i64, include_self: bool) -> sqlx::Result<Vec<i64>> {
+    let Some((kind, series_id, parent_id, season, number)): Option<(String, Option<i64>, Option<i64>, Option<i64>, Option<i64>)> =
+        sqlx::query_as("SELECT kind, series_id, parent_id, parent_index_number, index_number FROM items WHERE id = ?")
+            .bind(item_id)
+            .fetch_optional(&db.read)
+            .await?
+    else {
+        return Ok(vec![]);
+    };
+    // Episodi della serie: figli delle sue stagioni (o della serie stessa, se non ha stagioni).
+    const EPISODES: &str = "SELECT f.id FROM items e JOIN media_files f ON f.item_id = e.id
+         WHERE e.kind = 'episode' AND f.probe_state = 'pending' AND f.state = 'present'
+           AND e.parent_id IN (SELECT id FROM items WHERE parent_id = ?1 UNION SELECT ?1)";
+    const ORDER: &str = " ORDER BY e.parent_index_number, e.index_number LIMIT 3";
+    const UNSEEN: &str = " AND NOT EXISTS (SELECT 1 FROM user_item_data u WHERE u.user_id = ?2 AND u.item_id = e.id AND u.played = 1)";
+    match kind.as_str() {
+        "movie" | "audiobook" => {
+            sqlx::query_scalar("SELECT id FROM media_files WHERE item_id = ? AND probe_state = 'pending' AND state = 'present' LIMIT 3")
+                .bind(item_id)
+                .fetch_all(&db.read)
+                .await
+        }
+        "episode" => {
+            let Some(series) = series_id.or(parent_id) else { return Ok(vec![]) };
+            sqlx::query_scalar(&format!("{EPISODES} AND ((?3 AND e.id = ?4) OR (e.parent_index_number, e.index_number) > (?5, ?6)){ORDER}"))
+                .bind(series)
+                .bind(user_id)
+                .bind(include_self)
+                .bind(item_id)
+                .bind(season.unwrap_or(0))
+                .bind(number.unwrap_or(0))
+                .fetch_all(&db.read)
+                .await
+        }
+        "series" => sqlx::query_scalar(&format!("{EPISODES}{UNSEEN}{ORDER}")).bind(item_id).bind(user_id).fetch_all(&db.read).await,
+        "season" => {
+            sqlx::query_scalar(&format!(
+                "SELECT f.id FROM items e JOIN media_files f ON f.item_id = e.id
+                 WHERE e.kind = 'episode' AND f.probe_state = 'pending' AND f.state = 'present' AND e.parent_id = ?1{UNSEEN}{ORDER}"
+            ))
+            .bind(item_id)
+            .bind(user_id)
+            .fetch_all(&db.read)
+            .await
+        }
+        _ => Ok(vec![]),
+    }
+}
+
 /// Indice dei keyframe del primo video, in millisecondi. Legge i pacchetti senza decodificare.
 pub async fn extract_keyframes_job(state: &Shared, file_id: i64) -> anyhow::Result<Vec<i64>> {
     if let Some(blob) =
@@ -566,5 +656,52 @@ mod chapter_tests {
         assert_eq!(v[0]["start_ms"], 199241);
         assert_eq!(v[1]["title"], serde_json::Value::Null);
         assert_eq!(v[2]["title"], "La rapina a Fort Knox");
+    }
+}
+
+#[cfg(test)]
+mod prefetch_tests {
+    /// Quali file si analizzano in anticipo: film, episodio e successivi, serie e stagione senza i già visti.
+    #[tokio::test]
+    async fn picks_the_files_about_to_be_watched() {
+        let d = tempfile::tempdir().unwrap();
+        let boot = crate::boot::BootConfig {
+            bind: String::new(),
+            data_dir: d.path().join("data"),
+            cache_dir: d.path().join("cache"),
+            transcode_dir: d.path().join("tc"),
+            log: String::new(),
+            web_dir: None,
+        };
+        std::fs::create_dir_all(&boot.data_dir).unwrap();
+        let db = crate::db::Db::open(&boot).await.unwrap();
+        let run = |q: &'static str| {
+            let w = db.write.clone();
+            async move { sqlx::query(q).execute(&w).await.unwrap() }
+        };
+        run("INSERT INTO libraries (id, name, kind, created_at) VALUES (1, 'L', 'shows', 0)").await;
+        run("INSERT INTO library_paths (id, library_id, path) VALUES (1, 1, '/m')").await;
+        run("INSERT INTO users (id, username, username_lower, password_hash, created_at) VALUES (1, 'u', 'u', 'x', 0)").await;
+        // 1 film; 2 serie; 3 e 4 stagioni; episodi 5..8 (S1E1, S1E2, S1E3, S2E1).
+        run("INSERT INTO items (id, library_id, kind, title, sort_title, added_at, updated_at) VALUES (1, 1, 'movie', 'f', 'f', 0, 0), (2, 1, 'series', 's', 's', 0, 0)").await;
+        run("INSERT INTO items (id, library_id, kind, parent_id, series_id, index_number, title, sort_title, added_at, updated_at)
+             VALUES (3, 1, 'season', 2, 2, 1, 's1', 's1', 0, 0), (4, 1, 'season', 2, 2, 2, 's2', 's2', 0, 0)")
+        .await;
+        run("INSERT INTO items (id, library_id, kind, parent_id, series_id, parent_index_number, index_number, title, sort_title, added_at, updated_at)
+             VALUES (5, 1, 'episode', 3, 2, 1, 1, 'e', 'e', 0, 0), (6, 1, 'episode', 3, 2, 1, 2, 'e', 'e', 0, 0),
+                    (7, 1, 'episode', 3, 2, 1, 3, 'e', 'e', 0, 0), (8, 1, 'episode', 4, 2, 2, 1, 'e', 'e', 0, 0)")
+        .await;
+        // Un file per elemento, con lo stesso id dell'elemento; il film ha anche una seconda versione già analizzata.
+        run("INSERT INTO media_files (id, item_id, library_path_id, relative_path, size, mtime, added_at)
+             VALUES (1, 1, 1, 'f.mkv', 1, 0, 0), (5, 5, 1, '5', 1, 0, 0), (6, 6, 1, '6', 1, 0, 0), (7, 7, 1, '7', 1, 0, 0), (8, 8, 1, '8', 1, 0, 0)")
+        .await;
+        run("INSERT INTO media_files (id, item_id, library_path_id, relative_path, size, mtime, added_at, probe_state) VALUES (9, 1, 1, 'f2.mkv', 1, 0, 0, 'done')").await;
+        run("INSERT INTO user_item_data (user_id, item_id, played) VALUES (1, 5, 1)").await;
+        let t = |item: i64, me: bool| super::prefetch_targets(&db, 1, item, me);
+        assert_eq!(t(1, true).await.unwrap(), vec![1], "film: solo i file da analizzare");
+        assert_eq!(t(6, true).await.unwrap(), vec![6, 7, 8], "scheda di un episodio: lui e i successivi, anche nella stagione dopo");
+        assert_eq!(t(6, false).await.unwrap(), vec![7, 8], "avvio di un episodio: solo i successivi");
+        assert_eq!(t(2, true).await.unwrap(), vec![6, 7, 8], "serie: i primi non visti");
+        assert_eq!(t(3, true).await.unwrap(), vec![6, 7], "stagione: i suoi non visti");
     }
 }

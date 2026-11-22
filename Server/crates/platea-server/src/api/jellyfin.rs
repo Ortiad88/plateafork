@@ -1362,7 +1362,11 @@ async fn person_dto(state: &Shared, pid: i64) -> ApiResult<Value> {
 
 async fn item_detail(state: &Shared, user: &AuthUser, item: &str) -> ApiResult<Json<Value>> {
     match parse_ref(state, item) {
-        Some(Ref::Item(i)) => Ok(Json(detail_dto(state, user, i).await?)),
+        Some(Ref::Item(i)) => {
+            // Scheda aperta da un'app Jellyfin: il file si analizza subito, prima che si prema Riproduci.
+            crate::probe::prefetch(state, user.user_id, i, true);
+            Ok(Json(detail_dto(state, user, i).await?))
+        }
         Some(Ref::Channel(c)) => Ok(Json(lt_channel_dto(state, user, c, true).await?)),
         Some(Ref::Program(p)) => Ok(Json(lt_program_dto_by_id(state, user, p).await?)),
         Some(Ref::LiveView) => Ok(Json(live_view_dto(state))),

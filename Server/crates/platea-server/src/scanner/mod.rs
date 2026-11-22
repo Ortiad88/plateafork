@@ -837,7 +837,7 @@ async fn apply_listing(
     let refresh: Vec<i64> = refresh_series.difference(&match_ids).copied().collect();
     let mut batch: Vec<(JobKind, i64, Option<i64>)> = Vec::with_capacity(probe_ids.len() + match_ids.len());
     batch.extend(match_ids.into_iter().map(|id| (JobKind::MatchItem { item_id: id }, priority::METADATA, Some(library_id))));
-    batch.extend(probe_ids.into_iter().map(|id| (JobKind::ProbeFile { file_id: id }, priority::PROBE, Some(library_id))));
+    batch.extend(probe_ids.into_iter().map(|id| (JobKind::ProbeFile { file_id: id }, priority::PROBE_NEW, Some(library_id))));
     // Solo serie già associate: per le altre ci pensa l'associazione (e una serie "da verificare" resta com'è).
     for sid in &refresh {
         let st: Option<String> = sqlx::query_scalar("SELECT match_state FROM items WHERE id = ?").bind(sid).fetch_optional(&state.db.read).await?;

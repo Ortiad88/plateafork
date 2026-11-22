@@ -19,6 +19,10 @@ pub mod priority {
     pub const SCAN: i64 = 20;
     pub const METADATA: i64 = 30;
     pub const IMAGES: i64 = 35;
+    /// File appena trovati da una scansione: passano davanti all'analisi di massa (sono quelli che si guardano).
+    pub const PROBE_NEW: i64 = 38;
+    /// Analisi di massa: la priorità dei lavori già in coda (e delle migrazioni che rimettono in coda i file).
+    #[allow(dead_code)]
     pub const PROBE: i64 = 40;
     pub const MAINTENANCE: i64 = 50;
 }

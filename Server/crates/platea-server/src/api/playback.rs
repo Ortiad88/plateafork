@@ -298,6 +298,10 @@ pub async fn start(state: Shared, user: AuthUser, req: InfoReq) -> ApiResult<Val
     if item.kind != "movie" && item.kind != "episode" && item.kind != "audiobook" {
         return Err(ApiError::BadRequest("Si riproducono film, episodi e audiolibri".into()));
     }
+    // I prossimi 2 episodi si analizzano mentre si guarda questo: il passaggio al successivo parte subito.
+    if item.kind == "episode" {
+        crate::probe::prefetch(&state, user.user_id, item_id, false);
+    }
     // Audiolibro: una sessione per parte (file). `start_ms` è la posizione nel libro; senza `file_id` si sceglie la
     // parte che la contiene. Posizione e durata della sessione sono quelle del libro.
     let mut req = req;
