@@ -446,7 +446,7 @@ export default function ItemPage() {
               </button>
             )}
             {item.trailers && item.trailers.length > 0 && (
-              <button className="pl-btn stage__glass" onClick={() => setTrailer(item.trailers![0])}><Clapperboard />{t("item.trailer")}</button>
+              <button className="pl-btn stage__glass title__trailer" onClick={() => setTrailer(item.trailers![0])} aria-label={t("item.trailer")} title={t("item.trailer")}><Clapperboard /><span>{t("item.trailer")}</span></button>
             )}
             <div className="title__tools">
               {item.kind !== "collection" && (

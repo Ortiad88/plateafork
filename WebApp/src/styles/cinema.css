@@ -1004,8 +1004,12 @@ a.title__eyebrow:hover { background: rgba(40, 60, 96, 0.6); }
   .title__readmore:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
   .title__actions { display: flex; flex-wrap: wrap; }
   .title__actions > .title__play { flex: 1 1 100%; }
-  .title__actions > .pl-btn:not(.title__play) { flex: 1 1 0; min-width: 0; padding: 0 12px; justify-content: center; white-space: nowrap; }
-  .title__actions > .title__tools { flex: none; }
+  .title__actions > .pl-btn:not(.title__play) { flex: 1 1 0; min-width: 0; gap: 6px; padding: 0 10px; justify-content: center; white-space: nowrap; font-size: 15px; }
+  .title__actions > .title__tools { flex: none; padding: 3px; gap: 2px; }
+  .title__actions > .title__tools button { width: 40px; height: 40px; }
+  /* Il trailer diventa solo icona: «La mia lista» ha lo spazio che le serve anche a 320 px. */
+  .title__actions > .pl-btn.title__trailer { flex: none; width: 48px; padding: 0; }
+  .title__trailer > span { display: none; }
   .title__episodes { gap: 0; }
   .title__ep { padding: 8px 0; border-radius: 0; border-width: 0 0 1px; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
   .title__ep:hover { transform: none; box-shadow: none; }
@@ -1062,4 +1066,10 @@ a.title__eyebrow:hover { background: rgba(40, 60, 96, 0.6); }
   /* Lettere A–Z grandi abbastanza per il dito; «torna su» in vetro, piccolo, sopra la barra in basso. */
   .catalogue__az button { width: 36px; height: 36px; font-size: 13px; }
   .back-to-top { width: 40px; height: 40px; right: 12px; bottom: calc(72px + env(safe-area-inset-bottom)); border-color: var(--glass-edge); background: color-mix(in srgb, var(--pal-glass) 70%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+}
+@media (max-width: 374px) {
+  /* Telefoni stretti (320–374 px): «Nella mia lista» deve stare tutta nel pulsante. */
+  .title__actions > .pl-btn:not(.title__play) { gap: 4px; padding: 0 8px; font-size: 14px; }
+  .title__actions > .pl-btn:not(.title__play) svg { width: 16px; height: 16px; }
+  .title__actions > .title__tools button { width: 38px; }
 }
