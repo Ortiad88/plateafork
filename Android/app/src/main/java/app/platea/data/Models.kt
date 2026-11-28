@@ -266,6 +266,10 @@ data class Home(
     val recent: List<RecentRow> = emptyList(),
 )
 
+/** Di tendenza su TMDB questa settimana, presenti in libreria (`/api/v1/home/trending`, solo nel fork). */
+@Serializable
+data class Trending(val movies: List<Item> = emptyList(), val shows: List<Item> = emptyList())
+
 @Serializable
 data class Genre(val name: String, val count: Int = 0)
 

@@ -21,6 +21,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Home
@@ -192,10 +199,10 @@ fun Main(start: String = "home") {
             Row(Modifier.fillMaxSize()) {
                 val railLine = tokens.line
                 NavigationRail(
-                    containerColor = tokens.surface1,
+                    containerColor = Color.Transparent,
                     // Il fondo della barra arriva sotto le barre di sistema; solo il contenuto ne rispetta i margini.
                     windowInsets = WindowInsets.systemBars,
-                    modifier = Modifier.fillMaxHeight().drawBehind { drawLine(railLine, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx()) },
+                    modifier = Modifier.fillMaxHeight().background(Brush.linearGradient(0f to tokens.side1, 1f to tokens.side2)).drawBehind { drawLine(railLine, Offset(size.width, 0f), Offset(size.width, size.height), 1.dp.toPx()) },
                     header = { Column { Spacer(Modifier.height(12.dp)); Mark(36.dp) } },
                 ) {
                     Spacer(Modifier.height(24.dp))
@@ -206,8 +213,8 @@ fun Main(start: String = "home") {
                             icon = { Icon(if (current == t.route) t.icon else t.outline, null) },
                             label = { Text(stringResource(t.label), style = androidx.compose.material3.MaterialTheme.typography.labelMedium) },
                             colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = tokens.blueText, selectedTextColor = tokens.ink, indicatorColor = tokens.blueSoft,
-                                unselectedIconColor = tokens.inkMuted, unselectedTextColor = tokens.inkMuted,
+                                selectedIconColor = TabActiveIcon, selectedTextColor = Color.White, indicatorColor = tokens.sel2,
+                                unselectedIconColor = tokens.inkSubtle, unselectedTextColor = tokens.inkSubtle,
                             ),
                         )
                     }
@@ -218,27 +225,10 @@ fun Main(start: String = "home") {
                 }
             }
         } else {
-            val lineColor = tokens.line
             Scaffold(
                 containerColor = tokens.bg,
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = tokens.bg.copy(alpha = 0.96f), tonalElevation = 0.dp,
-                        modifier = Modifier.drawBehind { drawLine(lineColor, Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) },
-                    ) {
-                        TABS.forEach { t ->
-                            NavigationBarItem(
-                                selected = current == t.route,
-                                onClick = { if (current == t.route && route != t.route) navController.popBackStack(t.route, false) else nav.tab(t.route); current = t.route },
-                                icon = { Icon(if (current == t.route) t.icon else t.outline, null) },
-                                label = { Text(stringResource(t.label), maxLines = 1, style = androidx.compose.material3.MaterialTheme.typography.labelMedium) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = tokens.blueText, selectedTextColor = tokens.ink, indicatorColor = tokens.blueSoft,
-                                    unselectedIconColor = tokens.inkMuted, unselectedTextColor = tokens.inkMuted,
-                                ),
-                            )
-                        }
-                    }
+                    TabBar(current) { t -> if (current == t && route != t) navController.popBackStack(t, false) else nav.tab(t); current = t }
                 },
             ) { pad ->
                 Box(Modifier.fillMaxSize()) {
@@ -285,5 +275,39 @@ private fun Routes(navController: NavHostController, start: String, modifier: Mo
                 navArgument("studio") { type = NavType.StringType; nullable = true; defaultValue = null },
             ),
         ) { BrowseScreen(it.arguments?.getString("genre"), it.arguments?.getString("studio")) }
+    }
+}
+
+/** Icona della sezione attiva nella barra (`.tabbar a.active svg` del web). */
+private val TabActiveIcon = Color(0xFF6EC1FF)
+
+/**
+ * Barra a schede del telefono (`.tabbar` del web): vetro scuro col filo in alto, sezione attiva con la sfumatura
+ * `--platea-selected`, testo bianco e icona azzurra.
+ */
+@Composable
+private fun TabBar(current: String, onSelect: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF091426).copy(alpha = 0.92f))
+            .drawBehind { drawLine(Color.White.copy(alpha = 0.1f), Offset(0f, 0f), Offset(size.width, 0f), 1.dp.toPx()) }
+            .windowInsetsPadding(WindowInsets.navigationBars),
+    ) {
+        TABS.forEach { t ->
+            val on = current == t.route
+            Column(
+                Modifier.weight(1f).height(60.dp)
+                    .then(if (on) Modifier.background(tokens.selected) else Modifier)
+                    .clickable { onSelect(t.route) }
+                    .padding(top = 8.dp, bottom = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            ) {
+                Icon(if (on) t.icon else t.outline, null, tint = if (on) TabActiveIcon else tokens.inkSubtle, modifier = Modifier.size(22.dp))
+                Text(
+                    stringResource(t.label), maxLines = 1, color = if (on) Color.White else tokens.inkSubtle,
+                    style = androidx.compose.material3.MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                )
+            }
+        }
     }
 }

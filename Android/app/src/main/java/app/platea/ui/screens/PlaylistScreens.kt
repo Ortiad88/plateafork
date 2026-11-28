@@ -2,6 +2,7 @@ package app.platea.ui.screens
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -118,9 +119,9 @@ fun PlaylistsScreen() {
 @Composable
 private fun PlaylistCard(p: PlaylistSummary, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(18.dp)
     Column(Modifier.fillMaxWidth().clickable(interactionSource = interaction, indication = null, onClick = onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).focusRing(interaction, shape).clip(shape).background(tokens.surface2), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).focusRing(interaction, shape).clip(shape).background(tokens.glassFill).border(1.dp, tokens.glassEdge, shape), contentAlignment = Alignment.Center) {
             if (p.poster != null) AsyncImage(Api.image(p.poster, 320), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Icon(Icons.AutoMirrored.Filled.PlaylistPlay, null, tint = tokens.inkSubtle)
         }

@@ -274,17 +274,22 @@ fun PosterCard(
     width: Dp? = null,
     meta: String? = null,
     modifier: Modifier = Modifier,
+    radius: Dp = 12.dp,
+    glass: Boolean = false,
     onClick: () -> Unit,
 ) {
     val w = width ?: posterWidth(wide)
     val interaction = remember { MutableInteractionSource() }
     val src = if (wide) item.images.still ?: item.images.backdrop ?: item.images.poster else item.images.poster
-    val shape = RoundedCornerShape(6.dp)
+    // Scheda in vetro ("Continua a guardare" sul web): cornice da 20, immagine da 14 dentro un margine di 10.
+    val shape = RoundedCornerShape(if (glass) 14.dp else radius)
     val title = if (item.kind == "episode" && wide && item.seriesTitle != null) item.seriesTitle else item.title
     val line = meta ?: posterMeta(item, wide)
+    val card = RoundedCornerShape(20.dp)
     Column(
         modifier
             .width(w)
+            .then(if (glass) Modifier.clip(card).background(tokens.glass.copy(alpha = 0.42f)).border(1.dp, tokens.glassEdge, card).padding(10.dp) else Modifier)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         Box(
@@ -313,10 +318,13 @@ fun PosterCard(
                 // Sulla miniatura dell'episodio il codice resta leggibile anche senza leggere la riga sotto.
                 Text(
                     "S${item.parentIndexNumber ?: 0} E${item.indexNumber ?: 0}", style = app.platea.ui.theme.Mono.small, color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).background(Color(0xB3000000), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp).background(tokens.bg.copy(alpha = 0.7f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
-            if (item.progress > 0f) ProgressLine(item.progress, Modifier.align(Alignment.BottomStart))
+            if (item.progress > 0f) {
+                // Come "Continua a guardare" sul web: barra arrotondata staccata dai bordi.
+                ProgressLine(item.progress, Modifier.align(Alignment.BottomStart).padding(8.dp), rounded = true)
+            }
             if (item.userData.played) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(6.dp))
             if (!item.available) {
                 Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
@@ -326,10 +334,11 @@ fun PosterCard(
             // Filo interno: separa la locandina dal fondo anche quando l'immagine è scura.
             Box(Modifier.matchParentSize().border(1.dp, Color.White.copy(alpha = 0.07f), shape))
         }
-        Spacer(Modifier.height(8.dp))
-        Text(title, style = MaterialTheme.typography.labelLarge, color = tokens.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(if (glass) 10.dp else 8.dp))
+        val pad = if (glass) Modifier.padding(horizontal = 4.dp) else Modifier
+        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = tokens.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = pad)
         if (line.isNotEmpty()) {
-            Text(line, style = MaterialTheme.typography.bodySmall, color = tokens.inkSubtle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(line, style = MaterialTheme.typography.bodySmall, color = tokens.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = pad)
         }
     }
 }
@@ -346,16 +355,18 @@ fun posterMeta(item: Item, wide: Boolean): String = when (item.kind) {
 @Composable
 fun pluralRes(id: Int, count: Int): String = androidx.compose.ui.res.pluralStringResource(id, count, count)
 
+/** Avanzamento: `--platea-progress` (cyan → viola), come sul web. `rounded`: barra staccata dai bordi. */
 @Composable
-fun ProgressLine(progress: Float, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(4.dp).background(Color(0x99000000))) {
-        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).background(tokens.blue))
+fun ProgressLine(progress: Float, modifier: Modifier = Modifier, rounded: Boolean = false) {
+    val shape = RoundedCornerShape(if (rounded) 4.dp else 0.dp)
+    Box(modifier.fillMaxWidth().height(4.dp).clip(shape).background(if (rounded) Color(0x40FFFFFF) else Color(0x99000000))) {
+        Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).clip(shape).background(tokens.progress))
     }
 }
 
 @Composable
 fun WatchedBadge(modifier: Modifier = Modifier) {
-    Box(modifier.size(22.dp).clip(CircleShape).background(tokens.blue), contentAlignment = Alignment.Center) {
+    Box(modifier.size(22.dp).clip(CircleShape).background(tokens.action), contentAlignment = Alignment.Center) {
         Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.watched), tint = Color.White, modifier = Modifier.size(15.dp))
     }
 }
@@ -380,8 +391,8 @@ fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)?
                     .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(action, style = MaterialTheme.typography.labelLarge, color = tokens.blueText)
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = tokens.blueText, modifier = Modifier.size(20.dp))
+                Text(action, style = MaterialTheme.typography.labelLarge, color = tokens.inkMuted)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = tokens.inkMuted, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -395,19 +406,19 @@ fun Eyebrow(text: String, modifier: Modifier = Modifier, color: Color = tokens.i
 
 /** Riga orizzontale di locandine. */
 @Composable
-fun PosterRow(items: List<Item>, wide: Boolean = false, onClick: (Item) -> Unit) {
+fun PosterRow(items: List<Item>, wide: Boolean = false, glass: Boolean = false, radius: Dp = 12.dp, meta: String? = null, onClick: (Item) -> Unit) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = pagePadding(), vertical = if (LocalIsTv.current) 10.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(if (LocalIsTv.current) 24.dp else 12.dp),
     ) {
-        items(items, key = { it.id + (it.entryId ?: "") }) { PosterCard(it, wide = wide) { onClick(it) } }
+        items(items, key = { it.id + (it.entryId ?: "") }) { PosterCard(it, wide = wide, meta = meta, radius = radius, glass = glass) { onClick(it) } }
     }
 }
 
 /** Etichetta piccola (genere, "Mancante"…). */
 @Composable
-fun Badge(text: String, color: Color = tokens.inkMuted, background: Color = tokens.surface2) {
-    Surface(shape = RoundedCornerShape(4.dp), color = background) {
+fun Badge(text: String, color: Color = tokens.inkMuted, background: Color = tokens.glassFill) {
+    Surface(shape = RoundedCornerShape(8.dp), color = background, border = BorderStroke(1.dp, tokens.glassEdge)) {
         Text(text, color = color, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
     }
 }
@@ -434,21 +445,28 @@ fun MethodBadge(method: String) {
     }
 }
 
-/** Pulsante principale (`pl-btn--primary`): uno solo per vista. `large` = 48 dp (dettaglio, telefono). */
+/** Raggio dei pulsanti del fork (telefono: 14 px). */
+val ButtonShape = RoundedCornerShape(14.dp)
+
+/**
+ * Pulsante principale (`pl-btn--primary`): uno solo per vista, con la sfumatura `--platea-action` della palette.
+ * `large` = 48 dp (dettaglio, telefono).
+ */
 @Composable
 fun PrimaryButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, enabled: Boolean = true, modifier: Modifier = Modifier, large: Boolean = false, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = ButtonShape
     Button(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
         shape = shape,
         colors = ButtonDefaults.buttonColors(
-            containerColor = tokens.blue, contentColor = Color.White,
-            disabledContainerColor = tokens.blue.copy(alpha = 0.35f), disabledContentColor = Color.White.copy(alpha = 0.7f),
+            containerColor = Color.Transparent, contentColor = Color.White,
+            disabledContainerColor = Color.Transparent, disabledContentColor = Color.White.copy(alpha = 0.7f),
         ),
-        modifier = modifier.heightIn(min = if (large) 48.dp else 44.dp).focusRing(interaction, shape, grow = false),
+        modifier = modifier.heightIn(min = if (large) 48.dp else 44.dp).focusRing(interaction, shape, grow = false)
+            .clip(shape).background(tokens.action, shape, alpha = if (enabled) 1f else 0.4f),
         contentPadding = PaddingValues(horizontal = if (large) 24.dp else 18.dp, vertical = 0.dp),
     ) {
         if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
@@ -456,20 +474,20 @@ fun PrimaryButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageV
     }
 }
 
-/** Pulsante secondario (`pl-btn--secondary`): `surface-2` con filo `line-strong`. */
+/** Pulsante secondario: vetro (fondo chiaro trasparente e filo), come `.btn.g` del web. */
 @Composable
 fun SecondaryButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, enabled: Boolean = true, modifier: Modifier = Modifier, large: Boolean = false, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = ButtonShape
     Button(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
         shape = shape,
-        border = BorderStroke(1.dp, tokens.lineStrong),
+        border = BorderStroke(1.dp, tokens.glassEdge),
         colors = ButtonDefaults.buttonColors(
-            containerColor = tokens.surface2, contentColor = tokens.ink,
-            disabledContainerColor = tokens.surface2, disabledContentColor = tokens.inkSubtle,
+            containerColor = tokens.glassFill, contentColor = tokens.ink,
+            disabledContainerColor = tokens.glassFill, disabledContentColor = tokens.inkSubtle,
         ),
         modifier = modifier.heightIn(min = if (large) 48.dp else 44.dp).focusRing(interaction, shape, grow = false),
         contentPadding = PaddingValues(horizontal = if (large) 22.dp else 16.dp, vertical = 0.dp),
@@ -509,16 +527,17 @@ fun ActionButton(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = ButtonShape
     Column(
-        modifier.widthIn(min = 72.dp).focusRing(interaction, shape, grow = false).clip(shape)
+        modifier.widthIn(min = 56.dp).focusRing(interaction, shape, grow = false).clip(shape)
+            .background(tokens.glassFill).border(1.dp, tokens.glassEdge, shape)
             .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, contentDescription = null, tint = if (active) tokens.blueText else tokens.ink, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.height(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = if (active) tokens.blueText else tokens.inkMuted, maxLines = 1)
+        Icon(icon, contentDescription = null, tint = if (active) tokens.blueText else tokens.ink, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = tokens.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -537,8 +556,8 @@ fun RoundIconButton(
             .size(46.dp)
             .focusRing(interaction, CircleShape)
             .clip(CircleShape)
-            .background(if (active) tokens.blueSoft else tokens.surface2)
-            .border(1.dp, if (active) tokens.blue else tokens.line, CircleShape)
+            .then(if (active) Modifier.background(tokens.selected) else Modifier.background(tokens.glassFill))
+            .border(1.dp, tokens.glassEdge, CircleShape)
             .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -562,3 +581,23 @@ fun Modifier.bleed(horizontal: Dp): Modifier = this.then(
         layout(placeable.width - extra, placeable.height) { placeable.place(-extra / 2, 0) }
     },
 )
+
+/** Vetro scuro sopra le immagini (`--glass-tint: rgba(12, 26, 50, 0.46)`): pillole, Indietro, pulsanti sullo sfondo. */
+val GlassTint = Color(0x750C1A32)
+
+/** Pillola in vetro col punto "luce" della palette (`.stage__eyebrow`, `.title__eyebrow`). */
+@Composable
+fun GlassPill(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val shape = RoundedCornerShape(999.dp)
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier.focusRing(interaction, shape, grow = false).clip(shape).background(GlassTint).border(1.dp, tokens.glassEdge, shape)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick) else Modifier)
+            .padding(start = 9.dp, end = 13.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(tokens.luce))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFFE9F1FB), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}

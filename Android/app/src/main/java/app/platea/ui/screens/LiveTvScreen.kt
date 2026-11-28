@@ -92,7 +92,7 @@ fun LiveTvScreen() {
                             if (now != null && now.endMs > now.startMs) {
                                 val pct = ((System.currentTimeMillis() - now.startMs).toFloat() / (now.endMs - now.startMs)).coerceIn(0f, 1f)
                                 Box(Modifier.padding(top = 4.dp).fillMaxWidth(0.6f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(tokens.lineStrong)) {
-                                    Box(Modifier.fillMaxWidth(pct).height(3.dp).background(tokens.blue))
+                                    Box(Modifier.fillMaxWidth(pct).height(3.dp).background(tokens.progress))
                                 }
                             }
                             c.next?.let { n ->

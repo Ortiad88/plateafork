@@ -251,4 +251,28 @@
         <item quantity="one">%1$d canale</item>
         <item quantity="other">%1$d canali</item>
     </plurals>
+    <string name="hero_my_list">La mia lista</string>
+    <string name="hero_saved">Nella mia lista</string>
+    <string name="home_search">Cerca nella libreria</string>
+    <string name="home_trending_movies">Film di tendenza questa settimana</string>
+    <string name="home_trending_shows">Serie di tendenza questa settimana</string>
+    <string name="home_top_rated">Novità più votate</string>
+    <string name="more">Altro</string>
+    <string name="less">Meno</string>
+    <string name="player_audio">Audio</string>
+    <string name="player_subtitles">Sottotitoli</string>
+    <string name="search_all">Tutto</string>
+    <string name="search_movies">Film</string>
+    <string name="search_shows">Serie</string>
+    <string name="search_episodes">Episodi</string>
+    <string name="search_best">Miglior risultato</string>
+    <string name="search_see_all">Vedi tutti (%1$d)</string>
+    <string name="search_watch">Guarda</string>
+    <string name="search_hero">Cosa vuoi guardare?</string>
+    <string name="search_subtitle">Film, serie ed episodi in tutte le tue librerie</string>
+    <string name="search_placeholder">Cerca un titolo, anche in lingua originale…</string>
+    <string name="search_trending">Di tendenza questa settimana</string>
+    <string name="kind_movie_short">Film</string>
+    <string name="kind_series_short">Serie</string>
+    <string name="close">Chiudi</string>
 </resources>

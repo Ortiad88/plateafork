@@ -84,10 +84,11 @@ private fun AuthCard(content: @Composable androidx.compose.foundation.layout.Col
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.Center,
     ) {
+        // Scheda in vetro, come la pagina di accesso del web.
         Surface(
-            color = tokens.surface1,
-            shape = RoundedCornerShape(14.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.lineStrong),
+            color = tokens.glass.copy(alpha = 0.72f),
+            shape = RoundedCornerShape(24.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.glassEdge),
             modifier = Modifier.padding(16.dp).widthIn(max = 460.dp).fillMaxWidth(),
         ) {
             Column(Modifier.padding(horizontal = 24.dp, vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
@@ -109,8 +110,9 @@ private fun Brand(name: String?, sub: String) {
 
 @Composable
 fun plateaFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = tokens.focus, unfocusedBorderColor = tokens.lineControl.copy(alpha = 0.6f), cursorColor = tokens.blueText,
-    focusedContainerColor = tokens.surface2, unfocusedContainerColor = tokens.surface2, disabledContainerColor = tokens.surface2,
+    // Campi in vetro: bordo della palette quando sono attivi (`.quick-search:focus-within`).
+    focusedBorderColor = tokens.blueText.copy(alpha = 0.63f), unfocusedBorderColor = tokens.glassEdge, cursorColor = tokens.blueText,
+    focusedContainerColor = tokens.glass.copy(alpha = 0.6f), unfocusedContainerColor = tokens.glass.copy(alpha = 0.42f), disabledContainerColor = tokens.glassFill,
     focusedLabelColor = tokens.blueText, unfocusedLabelColor = tokens.inkMuted,
     focusedTextColor = tokens.ink, unfocusedTextColor = tokens.ink,
     focusedPlaceholderColor = tokens.inkSubtle.copy(alpha = 0.7f), unfocusedPlaceholderColor = tokens.inkSubtle.copy(alpha = 0.7f),

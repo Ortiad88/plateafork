@@ -96,7 +96,7 @@ data class CodeBody(val code: String)
 /** Sezione dell'account con titolo. */
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Surface(color = tokens.surface1, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, tokens.line), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = tokens.glassFill, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, tokens.glassEdge), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, color = tokens.inkSubtle, letterSpacing = 0.8.sp, modifier = Modifier.padding(horizontal = 4.dp))
             content()
@@ -227,11 +227,11 @@ fun AccountScreen() {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // Profilo
-            Surface(color = tokens.surface1, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, tokens.line), modifier = Modifier.fillMaxWidth()) {
+            Surface(color = tokens.glassFill, shape = RoundedCornerShape(20.dp), border = androidx.compose.foundation.BorderStroke(1.dp, tokens.glassEdge), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(64.dp).clip(CircleShape).background(tokens.blueSoft).border(1.dp, tokens.blue.copy(alpha = 0.5f), CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(64.dp).clip(CircleShape).background(tokens.action).border(1.dp, tokens.glassEdge, CircleShape), contentAlignment = Alignment.Center) {
                         if (me.avatar != null) AsyncImage(Api.url(me.avatar), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                        else Text(me.username.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = tokens.blueText)
+                        else Text(me.username.take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = androidx.compose.ui.graphics.Color.White)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {

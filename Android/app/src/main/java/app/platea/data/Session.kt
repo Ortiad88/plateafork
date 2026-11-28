@@ -39,6 +39,18 @@ object Session {
     private val _theme = MutableStateFlow("dark")
     val theme: StateFlow<String> = _theme
 
+    /** Palette scelta dall'amministratore (web › Aspetto): colori di tutta l'app. */
+    private val _palette = MutableStateFlow(app.platea.ui.theme.Palette.DEFAULT)
+    val palette: StateFlow<app.platea.ui.theme.Palette> = _palette
+
+    /** Il CSS personalizzato è pubblico: la palette vale anche nella pagina di accesso. Senza rete resta l'ultima nota. */
+    private suspend fun loadPalette() {
+        val css = try { Api.send("/api/v1/system/custom.css", "GET", null) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { return }
+        val p = app.platea.ui.theme.Palette.fromCss(css)
+        Api.store.palette = p.encode()
+        _palette.value = p
+    }
+
     fun setTheme(t: String) {
         Api.store.theme = t
         _theme.value = t
@@ -53,6 +65,7 @@ object Session {
 
     fun start() {
         _theme.value = Api.store.theme
+        app.platea.ui.theme.Palette.decode(Api.store.palette)?.let { _palette.value = it }
         Api.onUnauthorized = { scope.launch { reload() } }
         scope.launch { reload() }
     }
@@ -76,6 +89,7 @@ object Session {
             _state.value = SessionState.Unreachable(Api.store.server)
             return
         }
+        scope.launch { loadPalette() }
         val me = if (Api.store.token != null) {
             try {
                 Api.get<Me>("/api/v1/me")
@@ -187,6 +201,8 @@ object Session {
     /** L'app torna in primo piano: riapre il canale se era caduto. */
     fun onForeground() {
         if (me != null) connectEvents()
+        // La palette può essere cambiata dal web mentre l'app era in sottofondo.
+        if (state.value !is SessionState.NoServer) scope.launch { loadPalette() }
     }
 
     private fun open() {

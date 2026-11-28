@@ -53,6 +53,11 @@ class Store(context: Context) {
         get() = prefs.getString("theme", "dark") ?: "dark"
         set(v) = prefs.edit().putString("theme", v).apply()
 
+    /** Ultima palette del server ("#luce,#p1,#p2,#p3,#bg"): all'avvio i colori giusti arrivano prima della rete. */
+    var palette: String
+        get() = prefs.getString("palette", "") ?: ""
+        set(v) = prefs.edit().putString("palette", v).apply()
+
     val deviceId: String
         get() {
             prefs.getString("device_id", null)?.let { return it }

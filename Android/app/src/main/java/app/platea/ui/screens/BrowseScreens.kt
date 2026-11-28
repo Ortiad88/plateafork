@@ -164,10 +164,10 @@ fun LibrariesScreen() {
 @Composable
 private fun TvCard(channels: Int, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(20.dp)
     Box(
         Modifier.fillMaxWidth().aspectRatio(16f / 9f).focusRing(interaction, shape, glow = true).clip(shape)
-            .background(tokens.surface2)
+            .background(tokens.glassFill).border(1.dp, tokens.glassEdge, shape)
             .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick),
     ) {
         Icon(Icons.Filled.LiveTv, null, tint = tokens.inkSubtle, modifier = Modifier.align(Alignment.Center).size(56.dp))
@@ -185,22 +185,23 @@ private fun TvCard(channels: Int, onClick: () -> Unit) {
 @Composable
 private fun LibraryCard(lib: Library, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(20.dp)
     val cover = rememberLoad("library-cover", lib.id) {
         Api.get<ItemPage>("/api/v1/items?library_id=${lib.id}&sort=added&order=desc&limit=8").items.firstOrNull { it.images.backdrop != null }
     }.data
     Box(
         Modifier.fillMaxWidth().aspectRatio(16f / 9f).focusRing(interaction, shape, glow = true).clip(shape)
-            .background(tokens.surface2)
+            .background(tokens.glassFill)
             .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick),
     ) {
         cover?.images?.backdrop?.let {
             AsyncImage(Api.image(it, 960), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color(0x33000000), 1f to Color(0xD9000000))))
-        Box(Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = 0.08f), shape))
+        val bg = tokens.bg
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to bg.copy(alpha = 0.25f), 1f to bg.copy(alpha = 0.92f))))
+        Box(Modifier.fillMaxSize().border(1.dp, tokens.glassEdge, shape))
         Row(Modifier.align(Alignment.BottomStart).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x66000000)).border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(tokens.action), contentAlignment = Alignment.Center) {
                 Icon(if (lib.kind == "shows") Icons.Filled.Tv else Icons.Filled.Movie, null, tint = Color.White, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(14.dp))
@@ -388,13 +389,15 @@ fun SearchField(value: String, onChange: (String) -> Unit, label: String, focus:
 fun Dropdown(label: String, value: String, options: List<Pair<String, String>>, highlight: Boolean = false, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(13.dp)
     val current = options.firstOrNull { it.first == value }?.second ?: options.firstOrNull()?.second ?: ""
     Box {
         Surface(
-            color = if (highlight) tokens.blueSoft else tokens.surface2,
+            color = Color.Transparent,
             shape = shape,
+            border = androidx.compose.foundation.BorderStroke(1.dp, tokens.glassEdge),
             modifier = Modifier.focusRing(interaction, shape, grow = false).clip(shape)
+                .then(if (highlight) Modifier.background(tokens.selected) else Modifier.background(tokens.glassFill))
                 .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple()) { open = true },
         ) {
             Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -403,7 +406,7 @@ fun Dropdown(label: String, value: String, options: List<Pair<String, String>>, 
                 Icon(Icons.Filled.ArrowDropDown, null, tint = tokens.inkMuted)
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = tokens.surface2) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = tokens.glass, shape = RoundedCornerShape(16.dp)) {
             options.forEach { (v, l) ->
                 DropdownMenuItem(
                     text = { Text(l, color = if (v == value) tokens.blueText else tokens.ink, fontWeight = if (v == value) FontWeight.SemiBold else FontWeight.Normal) },
@@ -418,8 +421,8 @@ fun Dropdown(label: String, value: String, options: List<Pair<String, String>>, 
 private fun LetterChip(l: String, active: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(36.dp).focusRing(interaction, CircleShape).clip(CircleShape)
-            .background(if (active) tokens.blue else tokens.surface2)
+        Modifier.size(36.dp).focusRing(interaction, RoundedCornerShape(11.dp)).clip(RoundedCornerShape(11.dp))
+            .then(if (active) Modifier.background(tokens.selected) else Modifier.background(tokens.glassFill))
             .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -441,52 +444,6 @@ fun BrowseScreen(genre: String?, studio: String?) {
         empty = stringResource(R.string.library_empty),
         header = { fullLine("title") { PageTitle(genre ?: studio ?: "", stringResource(if (genre != null) R.string.genre else R.string.studio), back = true, inset = false) } },
     )
-}
-
-// --- Ricerca ---
-
-@Composable
-fun SearchScreen() {
-    var text by rememberSaveable { mutableStateOf("") }
-    var query by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(text) { delay(250); query = text.trim() }
-    val libs = rememberLoad("libraries") { Api.get<LibraryPage>("/api/v1/libraries").items }.data ?: emptyList()
-    val results = rememberLoad("search", query) { if (query.isEmpty()) emptyList() else Api.get<ItemPage>("/api/v1/search?q=${Api.enc(query)}&limit=100").items }
-    val nav = LocalNav.current
-    val focus = remember { FocusRequester() }
-    val tv = LocalIsTv.current
-    LaunchedEffect(Unit) { if (!tv) runCatching { focus.requestFocus() } }
-    LazyVerticalGrid(
-        columns = gridCells(),
-        contentPadding = PaddingValues(start = pagePadding(), end = pagePadding(), bottom = 32.dp),
-        horizontalArrangement = Arrangement.spacedBy(gridSpacing()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        fullLine("title") { PageTitle(stringResource(R.string.nav_search), inset = false) }
-        fullLine("field") { SearchField(text, { text = it }, stringResource(R.string.search_label), focus) }
-        val list = results.data ?: emptyList()
-        if (query.isEmpty()) {
-            fullLine("hint") { EmptyBox(stringResource(R.string.search_hint)) }
-        }
-        if (query.isNotEmpty() && results.data != null && list.isEmpty()) {
-            fullLine("none") { EmptyBox(stringResource(R.string.search_none, query)) }
-        }
-        // Un gruppo per libreria: lo stesso film in due librerie si distingue.
-        val order = libs.withIndex().associate { it.value.id to it.index }
-        val groups = list.groupBy { it.libraryId }.toList().sortedBy { order[it.first] ?: 999 }
-        for ((libId, items) in groups) {
-            if (groups.size > 1) {
-                fullLine("h-$libId") {
-                    Text(
-                        libs.firstOrNull { it.id == libId }?.name ?: "",
-                        style = MaterialTheme.typography.titleLarge, color = tokens.ink, modifier = Modifier.padding(top = 12.dp),
-                    )
-                }
-            }
-            items(items, key = { "$libId-${it.id}" }) { item -> PosterCard(item, width = null, modifier = Modifier.fillMaxWidth()) { nav.item(item.id) } }
-        }
-    }
 }
 
 // --- Persona ---

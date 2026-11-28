@@ -251,4 +251,28 @@
         <item quantity="one">%1$d channel</item>
         <item quantity="other">%1$d channels</item>
     </plurals>
+    <string name="hero_my_list">My list</string>
+    <string name="hero_saved">In my list</string>
+    <string name="home_search">Search the library</string>
+    <string name="home_trending_movies">Trending movies this week</string>
+    <string name="home_trending_shows">Trending series this week</string>
+    <string name="home_top_rated">Top rated new arrivals</string>
+    <string name="more">More</string>
+    <string name="less">Less</string>
+    <string name="player_audio">Audio</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="search_all">All</string>
+    <string name="search_movies">Movies</string>
+    <string name="search_shows">Series</string>
+    <string name="search_episodes">Episodes</string>
+    <string name="search_best">Top result</string>
+    <string name="search_see_all">See all (%1$d)</string>
+    <string name="search_watch">Watch</string>
+    <string name="search_hero">What do you want to watch?</string>
+    <string name="search_subtitle">Movies, series and episodes across all your libraries</string>
+    <string name="search_placeholder">Search a title, also in its original language…</string>
+    <string name="search_trending">Trending this week</string>
+    <string name="kind_movie_short">Movie</string>
+    <string name="kind_series_short">Series</string>
+    <string name="close">Close</string>
 </resources>

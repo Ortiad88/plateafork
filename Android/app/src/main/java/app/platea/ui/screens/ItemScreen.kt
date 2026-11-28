@@ -65,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -114,6 +115,10 @@ import app.platea.ui.components.pagePadding
 import app.platea.ui.components.parseColor
 import app.platea.ui.components.pluralRes
 import app.platea.ui.components.rememberLoad
+import app.platea.ui.components.ButtonShape
+import app.platea.ui.components.GlassPill
+import app.platea.ui.components.GlassTint
+import androidx.compose.ui.text.font.FontWeight
 import app.platea.ui.theme.tokens
 import app.platea.util.Fmt
 import coil.compose.AsyncImage
@@ -187,31 +192,35 @@ private fun ItemContent(item: ItemDetail, onChanged: () -> Unit) {
                 "collection" -> stringResource(R.string.kind_collection)
                 else -> ""
             }
+            // Telefono: `.title__backdrop { height: 62vh }`, titolo e logo nella parte bassa dello sfondo.
+            val phoneH = (screenH * 0.62f).coerceIn(360f, 560f)
             Box(Modifier.fillMaxWidth()) {
-                // Sfondo a tutta larghezza che sfuma nel fondo: su telefono il titolo ci sta sopra, in basso.
-                Box(Modifier.fillMaxWidth().height(if (tv) 300.dp else if (wide) 420.dp else (screenH * 0.5f).dp.coerceIn(300.dp, 460.dp))) {
+                Box(Modifier.fillMaxWidth().height(if (tv) 300.dp else if (wide) 420.dp else phoneH.dp)) {
                     Box(Modifier.fillMaxSize().background(parseColor(item.images.posterColor)?.copy(alpha = 0.3f) ?: tokens.placeholder))
                     if (backdrop != null) {
                         AsyncImage(Api.image(backdrop, 1600), null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
                     }
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bg.copy(alpha = 0.45f), 0.2f to Color.Transparent, 0.55f to bg.copy(alpha = 0.3f), 1f to bg)))
-                    if (big) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg.copy(alpha = 0.7f), 0.6f to Color.Transparent)))
+                    // Veli di `.title__backdrop::after`.
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to bg.copy(alpha = 0.63f), 0.16f to Color.Transparent, 0.45f to Color.Transparent, 0.82f to bg.copy(alpha = 0.85f), 1f to bg)))
+                    if (big) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg, 0.24f to bg.copy(alpha = 0.91f), 0.48f to bg.copy(alpha = 0.6f), 0.72f to bg.copy(alpha = 0.25f), 1f to bg.copy(alpha = 0.4f))))
                 }
+                // Indietro: quadrato in vetro (`.title__back`).
                 IconButton(
                     onClick = { nav.back() },
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = pagePadding() - 8.dp, top = 4.dp).background(tokens.scrim, CircleShape),
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = pagePadding(), top = 8.dp).size(44.dp)
+                        .clip(ButtonShape).background(GlassTint).border(1.dp, tokens.glassEdge, ButtonShape),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White, modifier = Modifier.size(20.dp))
                 }
                 Row(
-                    Modifier.padding(horizontal = pagePadding()).padding(top = if (tv) 90.dp else if (wide) 230.dp else ((screenH * 0.5f).coerceIn(300f, 460f) - 150).dp),
+                    Modifier.padding(horizontal = pagePadding()).padding(top = if (tv) 90.dp else if (wide) 230.dp else (phoneH - 190f).dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     if (big && item.kind != "episode") {
                         Box(
-                            Modifier.width(if (tv) 150.dp else 190.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp))
+                            Modifier.width(if (tv) 150.dp else 190.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(16.dp))
                                 .background(parseColor(item.images.posterColor) ?: tokens.placeholder)
-                                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(6.dp)),
+                                .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp)),
                         ) {
                             item.images.poster?.let { AsyncImage(Api.image(it, 400), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                         }
@@ -219,12 +228,8 @@ private fun ItemContent(item: ItemDetail, onChanged: () -> Unit) {
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (eyebrow.isNotEmpty()) {
-                            if (item.seriesId != null && item.kind != "series") {
-                                Text(
-                                    eyebrow.uppercase(), style = MaterialTheme.typography.labelSmall, color = tokens.blueText,
-                                    modifier = Modifier.clickable { nav.item(item.seriesId) },
-                                )
-                            } else Eyebrow(eyebrow, color = tokens.inkMuted)
+                            // Pillola in vetro col punto "luce" (`.title__eyebrow`); dall'episodio porta alla serie.
+                            GlassPill(eyebrow, onClick = if (item.seriesId != null && item.kind != "series") ({ nav.item(item.seriesId) }) else null)
                         }
                         val logo = item.images.logo
                         if (logo != null && item.kind != "episode") {
@@ -232,10 +237,10 @@ private fun ItemContent(item: ItemDetail, onChanged: () -> Unit) {
                         } else {
                             Text(
                                 item.title, style = if (big) MaterialTheme.typography.displayMedium else MaterialTheme.typography.displaySmall,
-                                color = tokens.ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        if (meta.isNotEmpty()) Text(meta.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = tokens.inkMuted)
+                        if (meta.isNotEmpty()) Text(meta.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFC9D6E6))
                         file?.let { f ->
                             val tags = techTags(f)
                             if (tags.isNotEmpty()) {
@@ -273,33 +278,49 @@ private fun ItemContent(item: ItemDetail, onChanged: () -> Unit) {
                         }
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(if (wide || tv) 10.dp else 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Telefono: le azioni si dividono la riga in parti uguali (`.title__actions` sotto i 600 px).
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(if (wide || tv) 10.dp else 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val tile = if (!wide && !tv) Modifier.weight(1f) else Modifier
                     if ((wide || tv) && canPlay) {
                         PrimaryButton(playLabel, Icons.Filled.PlayArrow, modifier = Modifier.focusRequester(playFocus), large = true) { play() }
                         if (resume) SecondaryButton(stringResource(R.string.item_from_start), Icons.Filled.Replay, large = true) { nav.play(item.id, file?.id, startOver = true) }
                         Spacer(Modifier.width(6.dp))
                     }
                     if (item.trailers.isNotEmpty()) {
-                        ActionButton(Icons.Outlined.Movie, stringResource(R.string.item_trailer)) { openTrailer(context, item.trailers.first().key) }
+                        ActionButton(Icons.Outlined.Movie, stringResource(R.string.item_trailer), modifier = tile) { openTrailer(context, item.trailers.first().key) }
                     }
                     if (item.kind != "collection") {
-                        ActionButton(if (item.userData.played) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle, stringResource(R.string.watched), item.userData.played) {
+                        ActionButton(if (item.userData.played) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle, stringResource(R.string.watched), item.userData.played, modifier = tile) {
                             toggle("played", !item.userData.played)
                         }
-                        ActionButton(if (item.userData.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, stringResource(R.string.favorite), item.userData.favorite) {
+                        ActionButton(if (item.userData.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, stringResource(R.string.favorite), item.userData.favorite, modifier = tile) {
                             toggle("favorite", !item.userData.favorite)
                         }
                     }
-                    ActionButton(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.action_playlist)) { dialog = "playlist" }
+                    ActionButton(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.action_playlist), modifier = tile) { dialog = "playlist" }
                     if (item.isPlayable && me?.permissions?.allowDownload == true && !expired && !tv) {
-                        ActionButton(Icons.Outlined.FileDownload, stringResource(R.string.action_download)) {
+                        ActionButton(Icons.Outlined.FileDownload, stringResource(R.string.action_download), modifier = tile) {
                             scope.launch { download(context, item.id, file?.id) }
                         }
                     }
                 }
                 if ((wide || tv) && resume && item.runtimeMs != null) Box(Modifier.widthIn(max = 360.dp).clip(RoundedCornerShape(2.dp))) { ProgressLine(item.userData.positionMs.toFloat() / item.runtimeMs) }
-                item.tagline?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = tokens.ink) }
-                item.overview?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = tokens.inkMuted) }
+                // Telefono: niente tagline, trama su 2 righe con «Altro» (`.title__readmore`).
+                if (wide || tv) item.tagline?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, color = Color(0xFFDBE6F4)) }
+                item.overview?.takeIf { it.isNotBlank() }?.let { ov ->
+                    if (wide || tv) {
+                        Text(ov, style = MaterialTheme.typography.bodyLarge, color = Color(0xFFDAE4F1))
+                    } else {
+                        var open by rememberSaveable(item.id) { mutableStateOf(false) }
+                        Column {
+                            Text(ov, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFDAE4F1), maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                stringResource(if (open) R.string.less else R.string.more), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = tokens.blueText,
+                                modifier = Modifier.clickable { open = !open }.padding(vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
                 if (item.genres.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         item.genres.forEach { g -> Chip(g) { nav.genre(g) } }
@@ -346,11 +367,12 @@ private fun ItemContent(item: ItemDetail, onChanged: () -> Unit) {
 
         if (seasons.isNotEmpty()) {
             item("seasons") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = pagePadding(), vertical = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(seasons, key = { it.id }) { s -> SeasonTab(s.title, s.id == currentSeason) { season = s.id } }
+                // Stagioni in una striscia di vetro (`.title__seasons`).
+                val strip = RoundedCornerShape(16.dp)
+                Box(Modifier.padding(horizontal = pagePadding(), vertical = 16.dp).clip(strip).background(tokens.glassFill).border(1.dp, tokens.glassEdge, strip)) {
+                    LazyRow(contentPadding = PaddingValues(5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(seasons, key = { it.id }) { s -> SeasonTab(s.title, s.id == currentSeason) { season = s.id } }
+                    }
                 }
             }
             val rows: List<Any> = ((episodes ?: emptyList()) + missing).sortedBy { if (it is Item) it.indexNumber ?: 0 else (it as MissingEpisode).episode }
@@ -429,61 +451,95 @@ data class DownloadBody(@kotlinx.serialization.SerialName("file_id") val fileId:
 
 @Composable
 fun Chip(text: String, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(8.dp)
-    Surface(
-        color = tokens.surface2, shape = shape,
-        modifier = Modifier.focusRing(interaction, shape, grow = false).clip(shape)
-            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick),
-    ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = tokens.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-    }
-}
-
-@Composable
-private fun SeasonTab(title: String, active: Boolean, onClick: () -> Unit) {
+    // Generi e studi: pillole in vetro (`.title__genres a`).
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(999.dp)
     Surface(
-        color = if (active) tokens.blueSoft else tokens.surface2, shape = shape,
-        border = if (active) androidx.compose.foundation.BorderStroke(1.dp, tokens.blue) else null,
+        color = tokens.glassFill, shape = shape, border = androidx.compose.foundation.BorderStroke(1.dp, tokens.glassEdge),
         modifier = Modifier.focusRing(interaction, shape, grow = false).clip(shape)
             .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick),
     ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = if (active) tokens.blueText else tokens.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = Color(0xFFE3ECF8), modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
     }
 }
 
+/** Stagione nella striscia di vetro: quella scelta su fondo chiaro, le altre solo testo. */
+@Composable
+private fun SeasonTab(title: String, active: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier.focusRing(interaction, shape, grow = false).clip(shape)
+            .background(if (active) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (active) Color.White else tokens.inkMuted)
+    }
+}
+
+/**
+ * Episodio in elenco (`.title__ep` del telefono): miniatura a sinistra con numero, visto e barra; il tocco sulla
+ * miniatura avvia l'episodio, sul testo apre la sua scheda. Filo sottile tra un episodio e l'altro.
+ */
 @Composable
 private fun EpisodeRow(e: Item, onOpen: () -> Unit, onPlay: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(12.dp)
+    val playInteraction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(10.dp)
     val wide = LocalWidthDp.current >= 600
+    val canPlay = Session.me?.permissions?.expired != true
+    val line = tokens.glassEdge
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = pagePadding() - 6.dp, vertical = 4.dp)
-            .focusRing(interaction, shape, grow = false).clip(shape)
-            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onOpen)
-            .padding(6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = pagePadding())
+            .drawBehind { drawLine(line, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx()) }
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(if (wide) 200.dp else 140.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(tokens.placeholder)) {
+        Box(
+            Modifier.width(if (wide) 200.dp else 132.dp).aspectRatio(16f / 9f).focusRing(playInteraction, shape, grow = false).clip(shape).background(tokens.placeholder)
+                .clickable(interactionSource = playInteraction, indication = androidx.compose.material3.ripple(), onClick = if (canPlay) onPlay else onOpen),
+        ) {
             e.images.still?.let { AsyncImage(Api.image(it, 360), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            if (e.progress > 0f) ProgressLine(e.progress, Modifier.align(Alignment.BottomStart))
-            if (e.userData.played) WatchedBadge(Modifier.align(Alignment.TopEnd).padding(4.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("${e.indexNumber ?: ""}. ${e.title}", style = MaterialTheme.typography.titleSmall, color = tokens.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOfNotNull(e.premiereDate?.let { Fmt.isoDate(it) }, e.runtimeMs?.let { Fmt.duration(it) }).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = tokens.inkSubtle,
-            )
-            e.overview?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = tokens.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            e.indexNumber?.let {
+                Text(
+                    "E$it", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White,
+                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp).clip(RoundedCornerShape(7.dp)).background(tokens.bg.copy(alpha = 0.6f))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(7.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
+                )
+            }
+            if (e.userData.played) {
+                Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).clip(CircleShape).background(Color(0xFF1FB67A)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Check, stringResource(R.string.watched), tint = Color.White, modifier = Modifier.size(12.dp))
+                }
+            }
+            if (canPlay) {
+                Box(
+                    Modifier.align(Alignment.Center).size(40.dp).clip(CircleShape).background(tokens.glass.copy(alpha = 0.55f)).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.play), tint = Color.White, modifier = Modifier.size(18.dp)) }
+            }
+            if (e.progress > 0f) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.25f))) {
+                    Box(Modifier.fillMaxWidth(e.progress).height(3.dp).background(tokens.progress))
+                }
             }
         }
-        if (Session.me?.permissions?.expired != true) {
-            IconButton(onClick = onPlay) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.play), tint = tokens.ink) }
+        Spacer(Modifier.width(12.dp))
+        Column(
+            Modifier.weight(1f).focusRing(interaction, RoundedCornerShape(8.dp), grow = false).clip(RoundedCornerShape(8.dp))
+                .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onOpen),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(e.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(e.runtimeMs?.let { Fmt.duration(it) }, e.premiereDate?.let { Fmt.isoDate(it) }).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = tokens.inkMuted,
+            )
+            // Su tablet e TV c'è spazio per la trama; sul telefono resta nella scheda dell'episodio.
+            if (wide) e.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = tokens.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -514,14 +570,14 @@ private fun MissingRow(m: MissingEpisode) {
 @Composable
 private fun ExtraCard(title: String, sub: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(16.dp)
     Surface(
-        color = tokens.surface2, shape = shape,
+        color = tokens.glassFill, shape = shape, border = androidx.compose.foundation.BorderStroke(1.dp, tokens.glassEdge),
         modifier = Modifier.width(240.dp).focusRing(interaction, shape).clip(shape)
             .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), onClick = onClick),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(tokens.blue), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(tokens.action), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(10.dp))
@@ -571,7 +627,7 @@ private fun TechInfo(f: MediaFile) {
         }
     }
     // Pannello (`surface-1`, filo `line-strong`): i dati tecnici in mono, come nella dashboard.
-    Surface(color = tokens.surface1, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, tokens.line), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = tokens.glassFill, shape = RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, tokens.glassEdge), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(f.name, style = app.platea.ui.theme.Mono.regular, color = tokens.inkSubtle)
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.line))

@@ -6,9 +6,13 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -41,15 +45,43 @@ data class PlateaColors(
     val danger: Color,
     val placeholder: Color,
     val scrim: Color,
-)
+    // Palette del fork (`--pal-*` in WebApp/src/styles/cinema.css): luce, sfumature e vetro.
+    val luce: Color = Color(0xFF0ED4EE),
+    val p1: Color = Color(0xFF005BB7),
+    val p2: Color = Color(0xFF3B43B7),
+    val p3: Color = Color(0xFF7029B4),
+    val p3l: Color = Color(0xFFA453DC),
+    val mid: Color = Color(0xFF3F81F2),
+    val sel1: Color = Color(0xFF0D3D76),
+    val sel2: Color = Color(0xFF3E277C),
+    val glass: Color = Color(0xFF0E1C34),
+    val glow: Color = Color(0xFF122B47),
+) {
+    /** `--platea-action`: Play, pulsanti principali. */
+    val action: Brush get() = Brush.linearGradient(0f to p1, 0.53f to p2, 1f to p3)
+    /** `--platea-selected`: sezione attiva, scheda, stagione, filtro scelto. */
+    val selected: Brush get() = Brush.linearGradient(0f to sel1, 1f to sel2)
+    /** `--platea-progress`: barre di avanzamento (cyan → viola). */
+    val progress: Brush get() = Brush.horizontalGradient(0f to luce, 0.53f to mid, 1f to p3l)
+    private val darkBg: Boolean get() = bg.luminance() < 0.5f
+    /** Riquadri in vetro: `rgba(255,255,255,.06)` col filo `rgba(255,255,255,.14)` del web (sul chiaro, in nero). */
+    val glassFill: Color get() = if (darkBg) Color(0x0FFFFFFF) else Color(0x0A000000)
+    val glassEdge: Color get() = if (darkBg) Color(0x24FFFFFF) else Color(0x1F000000)
+    /** Barre in vetro (navigazione, dock del player): il colore `--pal-glass` quasi opaco. */
+    val glassBar: Color get() = glass.copy(alpha = 0.86f)
+    /** Barra laterale (tablet, TV): `--pal-side1` → `--pal-side2`. */
+    val side1: Color get() = if (darkBg) mix(bg, p1, 0.04f) else surface1
+    val side2: Color get() = if (darkBg) mix(bg, p2, 0.1f) else surface1
+}
 
+/** Scuro = palette "Platea" del fork, valori esatti di cinema.css (`--pal-*`, `--ink-muted`, `--ink-subtle`). */
 val DarkTokens = PlateaColors(
-    bg = Color(0xFF050608), surface1 = Color(0xFF0C0E11), surface2 = Color(0xFF14171B), surface3 = Color(0xFF1C2026),
-    line = Color(0xFF22262D), lineStrong = Color(0xFF2F343C), lineControl = Color(0xFF68707C),
-    ink = Color(0xFFF3F5F7), inkMuted = Color(0xFFA2A9B4), inkSubtle = Color(0xFF808893),
-    blue = Color(0xFF2F66F5), blueHover = Color(0xFF2556E0), blueText = Color(0xFF6E9BFF), blueSoft = Color(0xFF0F1D3D), focus = Color(0xFF6E9BFF),
+    bg = Color(0xFF071325), surface1 = Color(0xFF0B192E), surface2 = Color(0xFF14273F), surface3 = Color(0xFF20364F),
+    line = Color(0xFF253E58), lineStrong = Color(0xFF416181), lineControl = Color(0xFF68809A),
+    ink = Color(0xFFF3F5F7), inkMuted = Color(0xFFBFCEDE), inkSubtle = Color(0xFFA9BCD1),
+    blue = Color(0xFF3F81F2), blueHover = Color(0xFF3871D5), blueText = Color(0xFF6E9BFF), blueSoft = Color(0xFF0D3D76), focus = Color(0xFF79C9FF),
     success = Color(0xFF3CCF8E), warning = Color(0xFFF2B33D), danger = Color(0xFFFF6B6B),
-    placeholder = Color(0xFF1A1D22), scrim = Color(0xB8000000),
+    placeholder = Color(0xFF142B42), scrim = Color(0xB8000000),
 )
 
 val LightTokens = PlateaColors(
@@ -59,6 +91,7 @@ val LightTokens = PlateaColors(
     blue = Color(0xFF1F5CF0), blueHover = Color(0xFF1A4FD2), blueText = Color(0xFF1A53D6), blueSoft = Color(0xFFE5EDFF), focus = Color(0xFF1A53D6),
     success = Color(0xFF0A7347), warning = Color(0xFF8A5300), danger = Color(0xFFB92424),
     placeholder = Color(0xFFD9DDE3), scrim = Color(0x990A0C0F),
+    glass = Color(0xFFFFFFFF), glow = Color(0xFFE5EDFF),
 )
 
 val LocalPlatea = staticCompositionLocalOf { DarkTokens }
@@ -128,7 +161,8 @@ fun PlateaTheme(theme: String = "dark", forceDark: Boolean = false, content: @Co
         "dark" -> true
         else -> isSystemInDarkTheme()
     }
-    val t = if (dark) DarkTokens else LightTokens
+    val palette by app.platea.data.Session.palette.collectAsState()
+    val t = androidx.compose.runtime.remember(dark, palette) { if (dark) darkTokens(palette) else lightTokens(palette) }
     val scheme = if (dark) {
         darkColorScheme(
             primary = t.blue, onPrimary = Color.White, primaryContainer = t.blueSoft, onPrimaryContainer = t.blueText,
