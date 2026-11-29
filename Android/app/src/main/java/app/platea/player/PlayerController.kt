@@ -153,8 +153,15 @@ class PlayerController(private val context: Context, start: PlayerActivity.Args)
                 applyAudioInFile()
             }
         })
+        // Fotogrammi scartati: il decoder c'è ma non ce la fa (es. AV1/HEVC 10 bit in software).
+        player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onDroppedVideoFrames(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                droppedTotal += droppedFrames
+            }
+        })
         scope.launch { tick() }
         scope.launch { progressLoop() }
+        scope.launch { watchdog() }
         scope.launch { Session.events.collect { onServerEvent(it) } }
         load(start)
     }
@@ -215,6 +222,8 @@ class PlayerController(private val context: Context, start: PlayerActivity.Args)
                 sessionId = p.sessionId
                 info = p
                 playedMs = null
+                droppedTotal = 0
+                attachedAt = System.currentTimeMillis()
                 fallback = if (force || p.method == "transcode") null else {
                     { start(playedMs ?: startMs, p.audioIndex, subtitleIndex, force = true) }
                 }
@@ -407,6 +416,48 @@ class PlayerController(private val context: Context, start: PlayerActivity.Args)
         while (scope.isActive) {
             delay(10_000)
             sendProgress()
+        }
+    }
+
+    private var droppedTotal = 0
+    private var attachedAt = 0L
+
+    /**
+     * Rete di sicurezza per qualsiasi file: il profilo può sbagliare (decoder che dice di saper fare ma non regge)
+     * e ExoPlayer allora non dà errore, resta fermo o va a scatti. Se il video è in direct play/remux e
+     *  - resta fermo con almeno 4 s già scaricati per 12 s di fila, oppure
+     *  - nei primi 30 s scarta più di 90 fotogrammi,
+     * si segnala al server e si passa alla transcodifica (stesso ripiego degli errori del player).
+     * ponytail: soglie fisse, da tarare se scattasse su dispositivi lenti ma funzionanti.
+     */
+    private suspend fun watchdog() {
+        var lastPos = -1L
+        var stuckSince = 0L
+        while (scope.isActive) {
+            delay(1000)
+            val p = info ?: continue
+            if (p.method == "transcode" || fallback == null) { stuckSince = 0; continue }
+            val now = System.currentTimeMillis()
+            val pos = player.currentPosition
+            val ahead = player.bufferedPosition - pos
+            val wantsToPlay = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+            if (wantsToPlay && pos == lastPos && ahead >= 4000) {
+                if (stuckSince == 0L) stuckSince = now
+                if (now - stuckSince >= 12_000) {
+                    report(p.sessionId, "stall: fermo a ${pos / 1000}s con ${ahead / 1000}s nel buffer")
+                    stuckSince = 0
+                    runFallback()
+                    continue
+                }
+            } else {
+                stuckSince = 0
+            }
+            lastPos = pos
+            if (droppedTotal > 90 && now - attachedAt <= 30_000) {
+                report(p.sessionId, "decoder lento: $droppedTotal fotogrammi scartati")
+                droppedTotal = 0
+                runFallback()
+            }
         }
     }
 

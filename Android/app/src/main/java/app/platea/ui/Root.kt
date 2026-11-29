@@ -10,6 +10,18 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import app.platea.ui.components.focusRing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -127,6 +139,7 @@ fun Root() {
     val state by Session.state.collectAsState()
     val tv = remember { PlateaApp.isTv(context) }
     val theme by Session.theme.collectAsState()
+    app.platea.ui.components.TvScale(tv) {
     val width = LocalConfiguration.current.screenWidthDp
     PlateaTheme(theme = theme, forceDark = tv) {
         CompositionLocalProvider(
@@ -145,6 +158,7 @@ fun Root() {
                 }
             }
         }
+    }
     }
 }
 
@@ -192,10 +206,20 @@ fun Main(start: String = "home") {
     // Nelle pagine interne (scheda, libreria, persona…) resta evidenziata la sezione da cui si è arrivati.
     var current by rememberSaveable { mutableStateOf(start) }
     val route = entry?.destination?.route
-    LaunchedEffect(route) { if (route != null && TABS.any { it.route == route }) current = route }
+    LaunchedEffect(route) {
+        if (route != null && TABS.any { it.route == route }) current = route
+        // Le librerie sono voci del menu (come sul web): resta evidenziata quella aperta.
+        if (route == "library/{id}") entry?.arguments?.getString("id")?.let { current = "library/$it" }
+    }
 
     CompositionLocalProvider(LocalNav provides nav) {
-        if (rail) {
+        if (tv) {
+            DesktopRail(current, onSelect = { r ->
+                if (current == r && route != r) navController.popBackStack(r, false)
+                else if (r.startsWith("library/")) nav.library(r.removePrefix("library/")) else nav.tab(r)
+                current = r
+            }) { Routes(navController, start, Modifier) }
+        } else if (rail) {
             Row(Modifier.fillMaxSize()) {
                 val railLine = tokens.line
                 NavigationRail(
@@ -237,6 +261,107 @@ fun Main(start: String = "home") {
                 }
             }
         }
+    }
+}
+
+/** Larghezza del menu del desktop chiuso (`.rail`: 84 px + 16 di margine). */
+private val RailClosed = 84.dp
+private val RailOpen = 248.dp
+
+/**
+ * Menu laterale della TV, copia del `.rail` del web desktop: colonna in vetro staccata dai bordi, solo icone;
+ * quando il telecomando ci entra si allarga a 248 dp e mostra i nomi, col velo scuro sul resto. Sotto le voci
+ * principali le librerie del server, ognuna con la sua icona; in fondo l'account.
+ */
+@Composable
+private fun DesktopRail(current: String, onSelect: (String) -> Unit, content: @Composable () -> Unit) {
+    val libs = app.platea.ui.components.rememberLoad("libraries") {
+        Api.get<app.platea.data.LibraryPage>("/api/v1/libraries").items
+    }.data ?: emptyList()
+    var open by remember { mutableStateOf(false) }
+    val width by androidx.compose.animation.core.animateDpAsState(
+        if (open) RailOpen else RailClosed, androidx.compose.animation.core.tween(400), label = "rail",
+    )
+    val veil by androidx.compose.animation.core.animateFloatAsState(if (open) 1f else 0f, androidx.compose.animation.core.tween(350), label = "veil")
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().padding(start = RailClosed + 16.dp)) { content() }
+        if (veil > 0f) Box(Modifier.fillMaxSize().background(Color(0xFF030812).copy(alpha = 0.45f * veil)))
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(30.dp)
+        Column(
+            Modifier.padding(16.dp).fillMaxHeight().width(width)
+                .shadow(if (open) 40.dp else 18.dp, shape)
+                .clip(shape)
+                .background(Brush.linearGradient(0f to Color(0xFF1B2638), 1f to Color(0xFF111B2B)))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                .onFocusChanged { open = it.hasFocus }
+                .padding(horizontal = 14.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // Testa: il marchio del server al posto dell'hamburger (sulla TV il menu si apre entrandoci).
+            Row(Modifier.height(56.dp).padding(start = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) { Mark(40.dp) }
+                if (open) Text(
+                    (Session.state.collectAsState().value as? SessionState.LoggedIn)?.info?.name ?: "Platea",
+                    color = Color.White, maxLines = 1, modifier = Modifier.padding(start = 16.dp),
+                    style = androidx.compose.material3.MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                RailEntry(Icons.Outlined.Home, stringResource(R.string.nav_home), current == "home", open) { onSelect("home") }
+                RailEntry(Icons.Outlined.Search, stringResource(R.string.nav_search), current == "search", open) { onSelect("search") }
+                RailEntry(Icons.AutoMirrored.Outlined.PlaylistPlay, stringResource(R.string.nav_playlists), current == "playlists", open) { onSelect("playlists") }
+                if (libs.isNotEmpty()) {
+                    // `.rail__heading`: da chiuso una linea sottile, da aperto la scritta LIBRERIE.
+                    if (open) Text(
+                        stringResource(R.string.nav_libraries).uppercase(), color = Color(0xFF8FA3BD), maxLines = 1,
+                        modifier = Modifier.padding(start = 17.dp, top = 10.dp, bottom = 4.dp),
+                        style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                    ) else Box(Modifier.padding(horizontal = 10.dp, vertical = 6.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+                    libs.forEach { l ->
+                        val icon = when (l.kind) {
+                            "shows" -> Icons.Outlined.Tv
+                            "audiobooks" -> Icons.AutoMirrored.Outlined.MenuBook
+                            else -> Icons.Outlined.Movie
+                        }
+                        RailEntry(icon, l.name, current == "library/${l.id}", open) { onSelect("library/${l.id}") }
+                    }
+                }
+            }
+            RailEntry(Icons.Outlined.Person, stringResource(R.string.nav_account), current == "account", open) { onSelect("account") }
+        }
+    }
+}
+
+/** Voce del menu (`.rail__item`): 56 dp, icona 22, attiva con fondo chiaro e trattino colorato a sinistra. */
+@Composable
+private fun RailEntry(icon: ImageVector, label: String, active: Boolean, open: Boolean, onClick: () -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+    val bar = tokens.progress
+    Row(
+        Modifier.fillMaxWidth().height(56.dp)
+            .drawBehind {
+                if (active) drawRoundRect(bar, Offset(-14.dp.toPx(), 16.dp.toPx()), androidx.compose.ui.geometry.Size(4.dp.toPx(), 24.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+            }
+            .focusRing(interaction, shape, grow = false)
+            .clip(shape)
+            .background(Color.White.copy(alpha = if (active) 0.16f else if (focused) 0.08f else 0f))
+            .clickable(interaction, indication = null, onClick = onClick)
+            .padding(start = 17.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (active || focused) Color.White else Color(0xFFBFCEDE), modifier = Modifier.size(22.dp))
+        if (open) Text(
+            label, color = if (active || focused) Color.White else Color(0xFFBFCEDE), maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 16.dp, end = 12.dp),
+            style = androidx.compose.material3.MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+        )
     }
 }
 

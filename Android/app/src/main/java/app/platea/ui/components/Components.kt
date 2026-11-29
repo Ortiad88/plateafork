@@ -80,6 +80,34 @@ val LocalIsTv = staticCompositionLocalOf { false }
 /** Larghezza della finestra in dp: decide colonne e misure delle locandine. */
 val LocalWidthDp = staticCompositionLocalOf { 400 }
 
+/** Larghezza "virtuale" della TV: come il desktop web a 1440 px, così la TV mostra le stesse proporzioni. */
+const val TV_WIDTH_DP = 1440
+
+/**
+ * Sulla TV (1920 px, densità 2 → 960 dp) tutto risultava enorme: si ridisegna come se lo schermo fosse largo
+ * [TV_WIDTH_DP] dp, cioè ogni misura scala di 960/1440. Fuori dalla TV non cambia nulla.
+ */
+@Composable
+fun TvScale(tv: Boolean, content: @Composable () -> Unit) {
+    if (!tv) { content(); return }
+    val conf = androidx.compose.ui.platform.LocalConfiguration.current
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val k = conf.screenWidthDp.toFloat() / TV_WIDTH_DP
+    val scaled = remember(conf) {
+        android.content.res.Configuration(conf).apply {
+            screenWidthDp = TV_WIDTH_DP
+            screenHeightDp = (conf.screenHeightDp / k).toInt()
+            smallestScreenWidthDp = (conf.smallestScreenWidthDp / k).toInt()
+            densityDpi = (conf.densityDpi * k).toInt()
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * k, d.fontScale),
+        androidx.compose.ui.platform.LocalConfiguration provides scaled,
+        content = content,
+    )
+}
+
 /** Margine laterale delle pagine. */
 @Composable
 fun pagePadding(): Dp = when {
@@ -107,13 +135,20 @@ fun posterWidth(wide: Boolean): Dp {
 @Composable
 fun Modifier.focusRing(interaction: MutableInteractionSource, shape: Shape = RoundedCornerShape(10.dp), grow: Boolean = true, glow: Boolean = false): Modifier {
     val focused by interaction.collectIsFocusedAsState()
-    val s by animateFloatAsState(if (focused && grow) 1.05f else 1f, androidx.compose.animation.core.tween(160), label = "focus")
+    // Sulla TV non c'è il mouse: l'elemento sotto il telecomando deve staccare sempre (alone blu + bordo chiaro).
+    val tv = LocalIsTv.current
+    val halo = glow || tv
+    val s by animateFloatAsState(if (focused && grow) (if (tv) 1.08f else 1.05f) else 1f, androidx.compose.animation.core.tween(160), label = "focus")
     val blue = tokens.blue
     return this
         .scale(s)
-        // shadow-glow del marchio: la luce dello schermo, solo sulla locandina a fuoco e sul Play.
-        .then(if (focused && glow) Modifier.shadow(24.dp, shape, ambientColor = blue, spotColor = blue) else Modifier)
-        .then(if (focused) Modifier.border(BorderStroke(if (glow) 2.dp else 3.dp, if (glow) blue else tokens.focus), shape) else Modifier)
+        // shadow-glow del marchio: la luce dello schermo, sulla locandina a fuoco e sul Play (sulla TV ovunque).
+        .then(if (focused && halo) Modifier.shadow(if (tv) 32.dp else 24.dp, shape, ambientColor = blue, spotColor = blue) else Modifier)
+        .then(
+            if (focused) Modifier.border(
+                BorderStroke(if (tv) 3.dp else if (glow) 2.dp else 3.dp, if (tv) Color.White else if (glow) blue else tokens.focus), shape,
+            ) else Modifier,
+        )
 }
 
 /** Risultato di un caricamento. */

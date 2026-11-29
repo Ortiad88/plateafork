@@ -83,9 +83,11 @@ class PlayerActivity : ComponentActivity() {
         controller = PlayerController(this, args(intent))
         session = runCatching { MediaSession.Builder(this, controller.player).build() }.getOrNull()
         setContent {
-            PlateaTheme(forceDark = true) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalIsTv provides tv) {
-                    PlayerScreen(controller, controls, onBack = { finish() })
+            app.platea.ui.components.TvScale(tv) {
+                PlateaTheme(forceDark = true) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalIsTv provides tv) {
+                        PlayerScreen(controller, controls, onBack = { finish() })
+                    }
                 }
             }
         }

@@ -25,7 +25,12 @@ object Profile {
         return p.copy(maxBitrate = maxBitrate)
     }
 
-    private class Dec(val mime: String, val caps: MediaCodecInfo.CodecCapabilities)
+    private class Dec(val mime: String, val caps: MediaCodecInfo.CodecCapabilities, val hardware: Boolean)
+
+    /** Decoder vero della GPU, non quello software di Android (c2.android.*, OMX.google.*). */
+    private fun isHardware(info: MediaCodecInfo): Boolean =
+        if (Build.VERSION.SDK_INT >= 29) info.isHardwareAccelerated
+        else !info.name.lowercase().let { it.startsWith("omx.google.") || it.startsWith("c2.android.") }
 
     private fun decoders(): List<Dec> {
         val list = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos }.getOrDefault(emptyArray())
@@ -34,7 +39,7 @@ object Profile {
             if (info.isEncoder) continue
             for (type in info.supportedTypes) {
                 val caps = runCatching { info.getCapabilitiesForType(type) }.getOrNull() ?: continue
-                out += Dec(type.lowercase(), caps)
+                out += Dec(type.lowercase(), caps, isHardware(info))
             }
         }
         return out
@@ -42,8 +47,12 @@ object Profile {
 
     private fun detect(context: Context): DeviceProfile {
         val decs = decoders()
-        fun all(mime: String) = decs.filter { it.mime == mime }
-        fun has(mime: String) = decs.any { it.mime == mime }
+        // Codec pesanti: contano solo i decoder hardware. Quelli software di Android (c2.android.*) esistono quasi
+        // ovunque ma non reggono un 1080p/4K: dichiararli fa scegliere al server il direct play e il player resta
+        // fermo a 0 senza errore. Così il server converte. Vale per ogni file, non per un titolo in particolare.
+        val heavy = setOf("video/hevc", "video/av01", "video/x-vnd.on2.vp9")
+        fun all(mime: String) = decs.filter { it.mime == mime && (mime !in heavy || it.hardware) }
+        fun has(mime: String) = all(mime).isNotEmpty()
         fun maxSize(mime: String): Pair<Int, Int>? {
             var w = 0
             var h = 0
@@ -57,13 +66,16 @@ object Profile {
         fun hasProfile(mime: String, profile: Int) = all(mime).any { d -> d.caps.profileLevels.any { it.profile == profile } }
 
         val video = mutableListOf<VideoCodecSupport>()
+        // H.264 è anche il formato in cui il server converte: la sua misura massima decide la risoluzione d'uscita.
+        // I decoder dichiarano fino a 4K, ma un 4K in H.264 pesa ~20 Mbit/s e il telefono resta senza dati
+        // ("stuck buffering"). Tetto 1920×1080 per qualsiasi dispositivo: il 4K vero passa in HEVC/AV1 diretti.
         val avcSize = maxSize("video/avc")
         video += VideoCodecSupport(
             codec = "h264",
             profiles = listOf("baseline", "constrained baseline", "main", "high"),
             maxBitDepth = 8,
-            maxWidth = avcSize?.first,
-            maxHeight = avcSize?.second,
+            maxWidth = minOf(avcSize?.first ?: 1920, 1920),
+            maxHeight = minOf(avcSize?.second ?: 1080, 1080),
         )
         val hevc = has("video/hevc")
         val hevc10 = hevc && (hasProfile("video/hevc", MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10) ||
@@ -74,8 +86,11 @@ object Profile {
         }
         val av1 = has("video/av01")
         if (av1) {
+            // Il 10 bit solo se il decoder dichiara Main10 (prima era dato per scontato).
+            val av1Main10 = hasProfile("video/av01", MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10) ||
+                hasProfile("video/av01", MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10)
             val s = maxSize("video/av01")
-            video += VideoCodecSupport("av1", emptyList(), null, 10, s?.first, s?.second)
+            video += VideoCodecSupport("av1", emptyList(), null, if (av1Main10) 10 else 8, s?.first, s?.second)
         }
         if (has("video/x-vnd.on2.vp9")) {
             val s = maxSize("video/x-vnd.on2.vp9")
