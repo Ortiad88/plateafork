@@ -275,4 +275,5 @@
     <string name="kind_movie_short">Movie</string>
     <string name="kind_series_short">Series</string>
     <string name="close">Close</string>
+    <string name="player_subtitle_loading">Preparing subtitles: they will appear when ready</string>
 </resources>

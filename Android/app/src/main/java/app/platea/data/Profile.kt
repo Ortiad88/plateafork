@@ -7,6 +7,7 @@ import android.os.Build
 import android.view.Display
 import android.view.WindowManager
 import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.audio.AudioCapabilities
 
 /**
@@ -14,6 +15,7 @@ import androidx.media3.exoplayer.audio.AudioCapabilities
  * ExoPlayer legge MKV, MP4, WebM e TS da sé; i codec sono quelli dei decoder del telefono o del televisore
  * (`MediaCodecList`), più l'audio che il televisore o l'amplificatore ricevono in passthrough (AC3, E-AC3, DTS, TrueHD).
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object Profile {
     private var cached: DeviceProfile? = null
     /** Descrizione leggibile per la pagina Informazioni. */
@@ -109,12 +111,16 @@ object Profile {
         if (has("audio/opus")) audio += AudioCodecSupport("opus", 8)
         if (has("audio/flac")) audio += AudioCodecSupport("flac", 8)
         if (has("audio/vorbis")) audio += AudioCodecSupport("vorbis", 8)
-        val ac3 = has("audio/ac3") || passthrough(C.ENCODING_AC3)
-        val eac3 = has("audio/eac3") || passthrough(C.ENCODING_E_AC3)
+        // Decoder FFmpeg dell'app (renderer di estensione): decodifica in software quello che il sistema non ha.
+        fun ffmpeg(mime: String) = runCatching {
+            androidx.media3.decoder.ffmpeg.FfmpegLibrary.isAvailable() && androidx.media3.decoder.ffmpeg.FfmpegLibrary.supportsFormat(mime)
+        }.getOrDefault(false)
+        val ac3 = has("audio/ac3") || passthrough(C.ENCODING_AC3) || ffmpeg(MimeTypes.AUDIO_AC3)
+        val eac3 = has("audio/eac3") || passthrough(C.ENCODING_E_AC3) || ffmpeg(MimeTypes.AUDIO_E_AC3)
         if (ac3) audio += AudioCodecSupport("ac3", 6)
         if (eac3) audio += AudioCodecSupport("eac3", 8)
-        if (has("audio/vnd.dts") || passthrough(C.ENCODING_DTS)) audio += AudioCodecSupport("dts", 8)
-        if (has("audio/true-hd") || passthrough(C.ENCODING_DOLBY_TRUEHD)) audio += AudioCodecSupport("truehd", 8)
+        if (has("audio/vnd.dts") || passthrough(C.ENCODING_DTS) || ffmpeg(MimeTypes.AUDIO_DTS)) audio += AudioCodecSupport("dts", 8)
+        if (has("audio/true-hd") || passthrough(C.ENCODING_DOLBY_TRUEHD) || ffmpeg(MimeTypes.AUDIO_TRUEHD)) audio += AudioCodecSupport("truehd", 8)
         // PCM lo decodifica sempre ExoPlayer.
         audio += AudioCodecSupport("pcm_s16le", 8)
 

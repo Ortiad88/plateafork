@@ -353,6 +353,10 @@ pub async fn start(state: Shared, user: AuthUser, req: InfoReq) -> ApiResult<Val
             .fetch_all(&state.db.read)
             .await?
     };
+    // Il database può dire "presente" per un file già tolto dal disco (sostituito da un'altra versione dopo l'ultima
+    // scansione): FFmpeg fallirebbe con un 500 e il player resterebbe a caricare. Si controlla prima: un file che
+    // non c'è più diventa mancante subito (e il titolo sparisce se non ha altre versioni), si usano gli altri.
+    let files = drop_vanished(&state, files).await;
     if files.is_empty() {
         return Err(ApiError::coded(StatusCode::CONFLICT, "FileMissing", "Nessun file disponibile per questo elemento"));
     }
@@ -698,6 +702,46 @@ pub async fn start(state: Shared, user: AuthUser, req: InfoReq) -> ApiResult<Val
     }))
 }
 
+/// Toglie dall'elenco i file che non sono più sul disco e li segna mancanti. Solo un "non esiste" certo conta:
+/// un mount lento o in errore (rclone, NFS) non fa sparire niente, il file resta e si prova a riprodurlo.
+async fn drop_vanished(state: &Shared, files: Vec<i64>) -> Vec<i64> {
+    let mut keep = Vec::with_capacity(files.len());
+    let mut gone = Vec::new();
+    for fid in files {
+        let Ok(Some((abs, ..))) = crate::probe::file_abs_path(state, fid).await else {
+            keep.push(fid);
+            continue;
+        };
+        match tokio::time::timeout(Duration::from_secs(10), tokio::fs::metadata(&abs)).await {
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                tracing::warn!(file = %abs.display(), "file non più sul disco: segnato mancante");
+                gone.push(fid);
+            }
+            _ => keep.push(fid),
+        }
+    }
+    if !gone.is_empty() {
+        let now = now_ms();
+        let mut items = std::collections::HashSet::new();
+        for fid in &gone {
+            let _ = sqlx::query("UPDATE media_files SET state = 'missing', missing_since = ? WHERE id = ? AND state = 'present'")
+                .bind(now)
+                .bind(fid)
+                .execute(&state.db.write)
+                .await;
+            if let Ok(Some(item)) =
+                sqlx::query_scalar::<_, Option<i64>>("SELECT item_id FROM media_files WHERE id = ?").bind(fid).fetch_optional(&state.db.read).await
+            {
+                items.extend(item);
+            }
+        }
+        if let Err(e) = crate::scanner::update_availability(state, &items).await {
+            tracing::warn!(error = %e, "disponibilità non aggiornata");
+        }
+    }
+    keep
+}
+
 /// Encoder video per la decisione: quelli del server più quelli dei nodi di transcodifica raggiungibili (l'esecutore
 /// si sceglie poi tra chi sa codificare il codec deciso).
 fn decision_encoders(state: &Shared) -> Vec<String> {
@@ -1039,19 +1083,45 @@ async fn extract_subtitle(
             } else {
                 cmd.args(["-map", &format!("0:{idx}")]);
             }
-            cmd.args(["-c:s", "webvtt", "-f", "webvtt"]).arg(&tmp).kill_on_drop(true).stdin(std::process::Stdio::null());
+            cmd.args(["-c:s", "webvtt", "-f", "webvtt"])
+                .arg(&tmp)
+                .kill_on_drop(true)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped());
             // Il file si legge tutto: il tempo limite cresce con la dimensione (10 minuti più 5 MB/s, su un mount
             // cloud 13 GB richiedono una decina di minuti).
             let limit = Duration::from_secs(600 + info.size.max(0) as u64 / 5_000_000);
-            let out = match tokio::time::timeout(limit, cmd.output()).await {
-                Ok(Ok(out)) => out,
-                Ok(Err(e)) => {
+            let mut child = cmd.spawn().map_err(|e| ApiError::Internal(e.into()))?;
+            let started = tokio::time::Instant::now();
+            // Fork: l'estrazione serve solo a chi sta guardando questo file. Se nessuna sessione lo riproduce più
+            // (player chiuso, altro titolo) si ferma: altrimenti continuava a scaricare gigabyte da Drive per niente.
+            let status = loop {
+                tokio::select! {
+                    st = child.wait() => break st,
+                    _ = tokio::time::sleep(Duration::from_secs(5)) => {
+                        let watched = state.sessions.all().iter().any(|x| x.file_id == s.file_id);
+                        if !watched || started.elapsed() > limit {
+                            let _ = child.kill().await;
+                            let _ = tokio::fs::remove_file(&tmp).await;
+                            return Err(if watched {
+                                ApiError::coded(StatusCode::GATEWAY_TIMEOUT, "SubtitleTimeout", "Estrazione del sottotitolo oltre il tempo limite")
+                            } else {
+                                hls_error(HlsError::Stopped)
+                            });
+                        }
+                    }
+                }
+            };
+            let mut stderr = String::new();
+            if let Some(mut e) = child.stderr.take() {
+                let _ = tokio::io::AsyncReadExt::read_to_string(&mut e, &mut stderr).await;
+            }
+            let out = match status {
+                Ok(st) => std::process::Output { status: st, stdout: Vec::new(), stderr: stderr.into_bytes() },
+                Err(e) => {
                     let _ = tokio::fs::remove_file(&tmp).await;
                     return Err(ApiError::Internal(e.into()));
-                }
-                Err(_) => {
-                    let _ = tokio::fs::remove_file(&tmp).await;
-                    return Err(ApiError::coded(StatusCode::GATEWAY_TIMEOUT, "SubtitleTimeout", "Estrazione del sottotitolo oltre il tempo limite"));
                 }
             };
             if !out.status.success() {

@@ -33,7 +33,9 @@ impl Db {
             // 8 MB di cache per connessione, niente mmap: ogni connessione mapperebbe le stesse pagine
             // e la RSS mostrerebbe centinaia di MB che sono solo cache del sistema. Le letture passano dalla
             // cache di pagina del kernel, condivisa, e le misure di memoria restano oneste.
-            .pragma("cache_size", "-8000")
+            // Fork: 64 MB per connessione. Con il disco occupato (cache di rclone sullo stesso SSD) la cache di pagina
+            // del kernel perde le pagine del database e le liste delle librerie impiegavano fino a un minuto.
+            .pragma("cache_size", "-65536")
             .pragma("mmap_size", "0");
 
         let write = SqlitePoolOptions::new()

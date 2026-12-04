@@ -275,4 +275,5 @@
     <string name="kind_movie_short">Film</string>
     <string name="kind_series_short">Serie</string>
     <string name="close">Chiudi</string>
+    <string name="player_subtitle_loading">Sottotitoli in preparazione: compaiono appena pronti</string>
 </resources>

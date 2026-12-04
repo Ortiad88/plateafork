@@ -38,7 +38,9 @@ pub async fn create(state: &Shared, automatic: bool) -> anyhow::Result<BackupEnt
     let name = format!("platea-{}-{ts}.db", if automatic { "auto" } else { "manual" });
     let tmp = d.join(format!("{name}.part"));
     let _ = tokio::fs::remove_file(&tmp).await;
-    sqlx::query(&format!("VACUUM INTO '{}'", tmp.display().to_string().replace('\'', "''"))).execute(&state.db.write).await.context("copia del database")?;
+    // Fork: VACUUM INTO dalla connessione di lettura (in WAL non blocca le scritture). Dalla connessione di scrittura
+    // il backup giornaliero fermava per oltre 2 minuti ogni scrittura, compreso l'avvio delle riproduzioni.
+    sqlx::query(&format!("VACUUM INTO '{}'", tmp.display().to_string().replace('\'', "''"))).execute(&state.db.read).await.context("copia del database")?;
     tokio::fs::rename(&tmp, d.join(&name)).await?;
     let size = tokio::fs::metadata(d.join(&name)).await.map(|m| m.len()).unwrap_or(0);
     tracing::info!(file = %name, bytes = size, "copia di sicurezza del database creata");

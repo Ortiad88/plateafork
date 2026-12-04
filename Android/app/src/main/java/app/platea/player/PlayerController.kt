@@ -46,6 +46,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import app.platea.data.await
 import kotlinx.serialization.json.jsonPrimitive
 
 /** Voce successiva: episodio o voce della playlist. */
@@ -64,7 +65,12 @@ class PlayerController(private val context: Context, start: PlayerActivity.Args)
     val prefs: UserPrefs = Session.me?.preferences ?: UserPrefs()
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
-        .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+        // Decoder FFmpeg (build di Jellyfin) dopo quelli del sistema: AC3, E-AC3, DTS e TrueHD si decodificano
+        // sul dispositivo, così questi film vanno in direct play invece di passare dalla conversione sul server.
+        .setRenderersFactory(
+            DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON),
+        )
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(OkHttpDataSource.Factory(Api.http).setUserAgent(Api.userAgent))
                 // La transcodifica può impiegare qualche secondo a produrre un segmento: più tentativi del normale.
@@ -245,8 +251,25 @@ class PlayerController(private val context: Context, start: PlayerActivity.Args)
             error = context.getString(R.string.player_error_stream)
             return
         }
-        // Sottotitoli di testo: WebVTT a parte, il video non viene toccato.
-        val subs = p.subtitles.filter { it.url != null }.map { s ->
+        sideloaded = emptySet()
+        subJob?.cancel()
+        player.setMediaItem(mediaItem(p, url, sideloadable(p)), startMs)
+        player.prepare()
+        player.playWhenReady = true
+        applySubtitle()
+    }
+
+    /**
+     * Sottotitoli caricati a parte (WebVTT dal server). ExoPlayer scarica tutti quelli del MediaItem prima di partire,
+     * e per uno interno al file il server deve leggere l'intero film (su Drive: gigabyte e minuti). Quindi qui ci sono
+     * solo i file esterni (piccoli) e quelli interni già pronti in [sideloaded]: gli altri si chiedono in sottofondo.
+     */
+    private fun sideloadable(p: PlaybackInfo) = p.subtitles.filter { it.url != null && (it.external || it.index in sideloaded) }
+
+    private fun mediaItem(p: PlaybackInfo, url: String, subs: List<app.platea.data.SubtitleTrack>): MediaItem = MediaItem.Builder()
+        .setUri(url)
+        .setMediaId(p.sessionId)
+        .setSubtitleConfigurations(subs.map { s ->
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(Api.url(s.url)))
                 .setId(subId(s.index))
                 .setMimeType(MimeTypes.TEXT_VTT)
@@ -254,31 +277,62 @@ class PlayerController(private val context: Context, start: PlayerActivity.Args)
                 .setLabel(listOfNotNull(s.language?.let { Fmt.language(it) }, s.title).joinToString(" · ").ifEmpty { "#${s.index}" })
                 .setSelectionFlags(if (s.forced) C.SELECTION_FLAG_FORCED else 0)
                 .build()
+        })
+        .apply { if (p.hlsUrl != null) setMimeType(MimeTypes.APPLICATION_M3U8) }
+        .build()
+
+    /** Sottotitoli interni già pronti come WebVTT e aggiunti al MediaItem corrente. */
+    private var sideloaded: Set<Int> = emptySet()
+    private var subJob: Job? = null
+
+    /**
+     * Sottotitolo interno in un flusso convertito (HLS): il video parte subito; il WebVTT si chiede in sottofondo e,
+     * quando il server l'ha estratto, si riapre il flusso nello stesso punto con il sottotitolo.
+     */
+    private fun fetchSubtitle(p: PlaybackInfo, s: app.platea.data.SubtitleTrack) {
+        if (subJob?.isActive == true) return
+        val subUrl = Api.url(s.url) ?: return
+        notice = context.getString(R.string.player_subtitle_loading)
+        subJob = scope.launch {
+            // L'estrazione legge tutto il file: può durare minuti. Chiudendo il player la richiesta si annulla e il
+            // server ferma l'estrazione.
+            val client = Api.http.newBuilder().readTimeout(20, java.util.concurrent.TimeUnit.MINUTES).build()
+            val ok = try {
+                client.newCall(okhttp3.Request.Builder().url(subUrl).build()).await().use { it.isSuccessful }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            notice = null
+            if (!ok || info?.sessionId != p.sessionId || subIndex != s.index) return@launch
+            sideloaded = sideloaded + s.index
+            val url = Api.url(p.hlsUrl ?: p.streamUrl) ?: return@launch
+            val pos = player.currentPosition
+            val wasPlaying = player.playWhenReady
+            player.setMediaItem(mediaItem(p, url, sideloadable(p)), pos)
+            player.prepare()
+            player.playWhenReady = wasPlaying
         }
-        val media = MediaItem.Builder()
-            .setUri(url)
-            .setMediaId(p.sessionId)
-            .setSubtitleConfigurations(subs)
-            .apply { if (p.hlsUrl != null) setMimeType(MimeTypes.APPLICATION_M3U8) }
-            .build()
-        player.setMediaItem(media, startMs)
-        player.prepare()
-        player.playWhenReady = true
-        applySubtitle()
     }
 
     private fun subId(index: Int) = "platea-sub-$index"
 
-    /** Sottotitolo attivo: solo quelli consegnati dal server; le tracce di testo del file restano spente. */
+    /**
+     * Sottotitolo attivo. Caricato a parte: la traccia con il suo id. In direct play un sottotitolo interno lo legge
+     * ExoPlayer dal file stesso (nessuna estrazione sul server): si sceglie la traccia di testo del file corrispondente.
+     */
     private fun applySubtitle() {
         val idx = subIndex
         val p = info
         val builder = player.trackSelectionParameters.buildUpon()
         val want = if (idx == null || p == null || p.subtitle.delivery == "burn" && p.subtitle.index == idx) null else subId(idx)
+        val textGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
         val group = want?.let { id ->
-            player.currentTracks.groups.firstOrNull { g ->
-                g.type == C.TRACK_TYPE_TEXT && (0 until g.length).any { i -> g.getTrackFormat(i).id.let { f -> f == id || f?.endsWith(":$id") == true } }
-            }
+            textGroups.firstOrNull { g -> (0 until g.length).any { i -> g.getTrackFormat(i).id.let { f -> f == id || f?.endsWith(":$id") == true } } }
+        } ?: if (want != null && p != null) inFileTrack(p, idx!!, textGroups) else null
+        if (want != null && p != null && group == null && p.method != "direct_play") {
+            p.subtitles.firstOrNull { it.index == idx && !it.external && it.url != null }?.let { fetchSubtitle(p, it) }
         }
         if (group == null) {
             builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -287,6 +341,23 @@ class PlayerController(private val context: Context, start: PlayerActivity.Args)
                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
         }
         player.trackSelectionParameters = builder.build()
+    }
+
+    /**
+     * Traccia di testo del file per il sottotitolo interno `idx` (solo direct play): per posizione se il file espone
+     * tutte le tracce, altrimenti per lingua e titolo.
+     */
+    private fun inFileTrack(p: PlaybackInfo, idx: Int, groups: List<Tracks.Group>): Tracks.Group? {
+        if (p.method != "direct_play") return null
+        val s = p.subtitles.firstOrNull { it.index == idx && !it.external } ?: return null
+        val inFile = groups.filter { g -> (0 until g.length).none { i -> g.getTrackFormat(i).id?.contains("platea-sub-") == true } }
+        val embedded = p.subtitles.filter { !it.external }.sortedBy { it.index }
+        if (inFile.size == embedded.size) return inFile[embedded.indexOf(s)]
+        fun norm(l: String?) = l?.let { androidx.media3.common.util.Util.normalizeLanguageCode(it) }
+        val same = inFile.filter { norm(it.getTrackFormat(0).language) == norm(s.language) }
+        return same.firstOrNull { s.title != null && it.getTrackFormat(0).label == s.title }
+            ?: same.getOrNull(embedded.filter { it.language == s.language }.indexOf(s))
+            ?: same.firstOrNull()
     }
 
     /** In direct play il file ha tutte le tracce audio: si sceglie quella indicata dal server senza riaprire. */
@@ -333,6 +404,11 @@ class PlayerController(private val context: Context, start: PlayerActivity.Args)
         if (index == null && p.subtitle.delivery == "burn") {
             start(player.currentPosition, p.audioIndex, null)
             return
+        }
+        // Un sottotitolo ancora in preparazione non serve più: si lascia perdere (e il server smette di estrarlo).
+        if (subJob?.isActive == true) {
+            subJob?.cancel()
+            notice = null
         }
         applySubtitle()
     }
