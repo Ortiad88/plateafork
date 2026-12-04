@@ -292,7 +292,10 @@ class PlayerController(private val context: Context, start: PlayerActivity.Args)
     private fun fetchSubtitle(p: PlaybackInfo, s: app.platea.data.SubtitleTrack) {
         if (subJob?.isActive == true) return
         val subUrl = Api.url(s.url) ?: return
-        notice = context.getString(R.string.player_subtitle_loading)
+        // Avviso breve: dopo 3 secondi sparisce da solo, il sottotitolo compare quando è pronto.
+        val msg = context.getString(R.string.player_subtitle_loading)
+        notice = msg
+        scope.launch { delay(3000); if (notice == msg) notice = null }
         subJob = scope.launch {
             // L'estrazione legge tutto il file: può durare minuti. Chiudendo il player la richiesta si annulla e il
             // server ferma l'estrazione.
@@ -304,7 +307,7 @@ class PlayerController(private val context: Context, start: PlayerActivity.Args)
             } catch (_: Exception) {
                 false
             }
-            notice = null
+            if (notice == msg) notice = null
             if (!ok || info?.sessionId != p.sessionId || subIndex != s.index) return@launch
             sideloaded = sideloaded + s.index
             val url = Api.url(p.hlsUrl ?: p.streamUrl) ?: return@launch
