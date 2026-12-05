@@ -10,8 +10,12 @@ plugins {
 
 // Versione: dal tag della release (-PappVersion=0.1.7), altrimenti quella del server in sviluppo.
 // versionCode cresce con la versione (0.1.7 → 107), così un APK nuovo si installa sopra il vecchio.
-val appVersion = (project.findProperty("appVersion") as String?)?.removePrefix("v") ?: "0.1.43"
-val appVersionCode = appVersion.split(".").map { it.toIntOrNull() ?: 0 }.let { (it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 } }
+// Fork: quarta cifra = APK del fork sulla stessa versione del server (0.1.43.1, 0.1.43.2…). versionCode moltiplicato
+// per 10 così cresce sempre: 0.1.43 (143, primo APK installato) < 0.1.43.1 (1431) < 0.1.44 (1440).
+val appVersion = (project.findProperty("appVersion") as String?)?.removePrefix("v") ?: "0.1.43.1"
+val appVersionCode = appVersion.split(".").map { it.toIntOrNull() ?: 0 }.let {
+    ((it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 }) * 10 + it.getOrElse(3) { 0 }.coerceIn(0, 9)
+}
 
 // Firma di rilascio facoltativa: keystore.properties (non versionato) con storeFile, storePassword, keyAlias, keyPassword.
 val keystoreProps = Properties().apply {

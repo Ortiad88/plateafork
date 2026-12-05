@@ -276,4 +276,11 @@
     <string name="kind_series_short">Series</string>
     <string name="close">Close</string>
     <string name="player_subtitle_loading">Preparing subtitles: they will appear when ready</string>
+    <string name="update_title">Update available</string>
+    <string name="update_body">Platea %1$s is available (you have %2$s).</string>
+    <string name="update_now">Update</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading… %1$d%%</string>
+    <string name="update_permission">To update, allow Platea to install apps, then come back and press Update again.</string>
+    <string name="update_failed">Update failed: %1$s</string>
 </resources>

@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Fork: aggiornamento dell'app dal proprio server (Updater). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Una sola app per telefoni, tablet, Android TV e Fire TV: niente touch obbligatorio, leanback facoltativo. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -46,5 +48,6 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:launchMode="singleTask"
             android:theme="@style/Theme.Platea.Player" />
+        <receiver android:name=".data.UpdateReceiver" android:exported="false" />
     </application>
 </manifest>

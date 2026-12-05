@@ -276,4 +276,11 @@
     <string name="kind_series_short">Serie</string>
     <string name="close">Chiudi</string>
     <string name="player_subtitle_loading">Sottotitoli in preparazione: compaiono appena pronti</string>
+    <string name="update_title">Aggiornamento disponibile</string>
+    <string name="update_body">È disponibile Platea %1$s (ora hai la %2$s).</string>
+    <string name="update_now">Aggiorna</string>
+    <string name="update_later">Più tardi</string>
+    <string name="update_downloading">Download in corso… %1$d%%</string>
+    <string name="update_permission">Per aggiornare, consenti a Platea di installare app, poi torna qui e premi di nuovo Aggiorna.</string>
+    <string name="update_failed">Aggiornamento non riuscito: %1$s</string>
 </resources>

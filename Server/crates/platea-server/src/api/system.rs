@@ -1,6 +1,8 @@
 //! Informazioni pubbliche sul server, per il collegamento iniziale dei client.
 
 use super::{Access, Api};
+use crate::auth::AuthUser;
+use crate::error::{ApiError, ApiResult};
 use crate::state::{Shared, VERSION};
 use axum::extract::State;
 use axum::Json;
@@ -10,6 +12,36 @@ pub fn routes(api: Api) -> Api {
     api.get("/api/v1/system/info", "Sistema", Access::Public, "Nome, identificativo e versione del server; stato della configurazione iniziale", info)
         .get("/api/v1/health", "Sistema", Access::Public, "Stato di salute", health)
         .get("/api/v1/system/custom.css", "Sistema", Access::Public, "CSS personalizzato della web UI (Impostazioni › Generali)", custom_css)
+        .get("/api/v1/system/app", "Sistema", Access::User, "App Android pubblicata su questo server: versione disponibile per l'aggiornamento", app_info)
+        .get("/api/v1/system/app.apk", "Sistema", Access::User, "App Android pubblicata su questo server (APK)", app_apk)
+}
+
+// Fork: aggiornamento dell'app Android dal proprio server. L'amministratore copia in `<dati>/app/` il file
+// `platea.apk` e `platea.json` ({"version": "0.1.43.1", "version_code": 1431, "sha256": "…", "notes": "…"}); l'app
+// confronta `version_code` con il proprio e, se è più nuovo, lo scarica e lo installa. Nessun servizio esterno.
+
+fn app_dir(state: &Shared) -> std::path::PathBuf {
+    state.boot.data_dir.join("app")
+}
+
+async fn app_info(State(state): State<Shared>, _user: AuthUser) -> ApiResult<Json<Value>> {
+    let dir = app_dir(&state);
+    let text = tokio::fs::read_to_string(dir.join("platea.json")).await.map_err(|_| ApiError::not_found("Aggiornamento dell'app"))?;
+    let mut info: Value = serde_json::from_str(&text).map_err(|e| ApiError::Internal(e.into()))?;
+    let size = tokio::fs::metadata(dir.join("platea.apk")).await.map_err(|_| ApiError::not_found("Aggiornamento dell'app"))?.len();
+    info["size"] = json!(size);
+    info["url"] = json!("/api/v1/system/app.apk");
+    Ok(Json(info))
+}
+
+async fn app_apk(State(state): State<Shared>, _user: AuthUser) -> ApiResult<axum::response::Response> {
+    let bytes = tokio::fs::read(app_dir(&state).join("platea.apk")).await.map_err(|_| ApiError::not_found("Aggiornamento dell'app"))?;
+    Ok(axum::response::Response::builder()
+        .header(axum::http::header::CONTENT_TYPE, "application/vnd.android.package-archive")
+        .header(axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"platea.apk\"")
+        .header(axum::http::header::CACHE_CONTROL, "no-store")
+        .body(axum::body::Body::from(bytes))
+        .unwrap())
 }
 
 async fn custom_css(State(state): State<Shared>) -> axum::response::Response {

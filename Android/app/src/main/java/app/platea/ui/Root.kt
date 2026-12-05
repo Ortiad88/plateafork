@@ -261,6 +261,8 @@ fun Main(start: String = "home") {
                 }
             }
         }
+        // Fork: nuova versione dell'app pubblicata sul server.
+        UpdatePrompt()
     }
 }
 
