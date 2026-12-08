@@ -110,19 +110,7 @@ async fn sync_catalog(state: &Shared) -> anyhow::Result<()> {
     if found == 0 {
         return Ok(());
     }
-    let pending: Vec<(i64, String)> =
-        sqlx::query_as("SELECT id, link_by_name FROM streaming_services WHERE link_by_name IS NOT NULL").fetch_all(&state.db.read).await?;
-    for (sid, name) in pending {
-        sqlx::query(
-            "INSERT OR IGNORE INTO streaming_service_providers (provider_id, service_id)
-             SELECT provider_id, ? FROM streaming_providers WHERE name = ?",
-        )
-        .bind(sid)
-        .bind(&name)
-        .execute(&state.db.write)
-        .await?;
-        sqlx::query("UPDATE streaming_services SET link_by_name = NULL WHERE id = ?").bind(sid).execute(&state.db.write).await?;
-    }
+    link_by_name(&state.db.write).await?;
     sqlx::query(
         "UPDATE streaming_services SET logo_path = (SELECT pr.logo_path FROM streaming_service_providers sp
            JOIN streaming_providers pr ON pr.provider_id = sp.provider_id
@@ -131,6 +119,27 @@ async fn sync_catalog(state: &Shared) -> anyhow::Result<()> {
     )
     .execute(&state.db.write)
     .await?;
+    Ok(())
+}
+
+/// Servizi da collegare per nome (Pluto TV, JustWatch TV): il provider con quel nome o le sue varianti
+/// ("JustWatch TV Free", "JustWatch TV Plus"), se non sono già in un altro servizio. Riprova finché non ne trova.
+pub async fn link_by_name(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
+    let pending: Vec<(i64, String)> = sqlx::query_as("SELECT id, link_by_name FROM streaming_services WHERE link_by_name IS NOT NULL").fetch_all(pool).await?;
+    for (sid, name) in pending {
+        let linked = sqlx::query(
+            "INSERT OR IGNORE INTO streaming_service_providers (provider_id, service_id)
+             SELECT provider_id, ?1 FROM streaming_providers WHERE name = ?2 OR name LIKE ?2 || ' %'",
+        )
+        .bind(sid)
+        .bind(&name)
+        .execute(pool)
+        .await?
+        .rows_affected();
+        if linked > 0 {
+            sqlx::query("UPDATE streaming_services SET link_by_name = NULL WHERE id = ?").bind(sid).execute(pool).await?;
+        }
+    }
     Ok(())
 }
 
@@ -764,5 +773,31 @@ mod tests {
         let name: String = sqlx::query_scalar("SELECT name FROM streaming_services WHERE id = ?").bind(sid).fetch_one(&db.read).await.unwrap();
         assert_eq!(name, "Rakuten TV");
         assert!(super::found_providers(&db.read, &cats).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn link_by_name_takes_variants() {
+        let (_d, db) = test_db().await;
+        sqlx::query(
+            "INSERT INTO streaming_providers (provider_id, name) VALUES (300, 'Pluto TV'), (2285, 'JustWatch TV Free'), (2785, 'JustWatch TV Plus'), (9, 'JustWatchTVX')",
+        )
+        .execute(&db.write)
+        .await
+        .unwrap();
+        super::link_by_name(&db.write).await.unwrap();
+        let of = |sid: i64| {
+            let db = db.read.clone();
+            async move {
+                sqlx::query_scalar::<_, i64>("SELECT provider_id FROM streaming_service_providers WHERE service_id = ? ORDER BY provider_id")
+                    .bind(sid)
+                    .fetch_all(&db)
+                    .await
+                    .unwrap()
+            }
+        };
+        assert_eq!(of(16).await, [300]);
+        assert_eq!(of(17).await, [2285, 2785]);
+        let pending: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM streaming_services WHERE link_by_name IS NOT NULL").fetch_one(&db.read).await.unwrap();
+        assert_eq!(pending, 0);
     }
 }
