@@ -12,7 +12,7 @@
 .svc-tile__logo { width: 46px; height: 46px; border-radius: 12px; box-shadow: 0 4px 14px #0007; object-fit: cover; flex: none; }
 .svc-logo--text { display: grid; place-items: center; background: #0006; font-weight: 800; font-size: 20px; }
 .svc-tile__name { font-weight: 800; font-size: 18px; }
-.svc-tile__count { position: relative; z-index: 1; margin-top: 14px; font-size: 13px; color: #ffffffcc; }
+.svc-tile__count { position: relative; z-index: 1; text-shadow: 0 1px 3px #0009; margin-top: 14px; font-size: 13px; color: #ffffffcc; }
 .svc-tile__fan { position: absolute; right: -8px; bottom: -14px; display: flex; opacity: .5; }
 .svc-tile__fan span { width: 46px; height: 69px; margin-left: -16px; border-radius: 7px; background: center / cover; transform: rotate(8deg); box-shadow: -4px 4px 10px #0007; }
 /* Fila della Home: riquadri piccoli con logo e nome. */
@@ -43,5 +43,9 @@
   .svc-tile { min-height: 110px; padding: 14px; }
   .svc-tile__logo { width: 38px; height: 38px; }
   .svc-tile__name { font-size: 15px; }
+  /* Ventaglio più piccolo e tenue: il conteggio resta leggibile. */
+  .svc-tile__fan { opacity: .3; bottom: -26px; }
+  .svc-tile__fan span { width: 36px; height: 54px; margin-left: -14px; }
+  .svc-tile__count { text-shadow: 0 1px 4px #000c; }
   .svc-chip { left: 12px; top: 12px; font-size: 13px; }
 }
