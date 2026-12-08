@@ -12,7 +12,7 @@ plugins {
 // versionCode cresce con la versione (0.1.7 → 107), così un APK nuovo si installa sopra il vecchio.
 // Fork: quarta cifra = APK del fork sulla stessa versione del server (0.1.43.1, 0.1.43.2…). versionCode moltiplicato
 // per 10 così cresce sempre: 0.1.43 (143, primo APK installato) < 0.1.43.1 (1431) < 0.1.44 (1440).
-val appVersion = (project.findProperty("appVersion") as String?)?.removePrefix("v") ?: "0.1.43.3"
+val appVersion = (project.findProperty("appVersion") as String?)?.removePrefix("v") ?: "0.1.43.4"
 val appVersionCode = appVersion.split(".").map { it.toIntOrNull() ?: 0 }.let {
     ((it.getOrElse(0) { 0 } * 10000) + (it.getOrElse(1) { 0 } * 100) + it.getOrElse(2) { 0 }) * 10 + it.getOrElse(3) { 0 }.coerceIn(0, 9)
 }
