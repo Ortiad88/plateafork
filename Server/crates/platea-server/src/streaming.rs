@@ -1,10 +1,19 @@
 //! Servizi streaming: film e serie della libreria raggruppati per servizio (Netflix, Prime Video, RaiPlay…),
 //! secondo le disponibilità di TMDB (dati JustWatch). Tabelle in `migrations/0029_streaming.sql`.
 
+use crate::api::items::{item_json, ItemRow, ITEM_SELECT};
+use crate::api::{Access, Api};
+use crate::auth::AuthUser;
+use crate::error::{ApiError, ApiResult};
 use crate::jobs::{self, priority, JobKind};
 use crate::settings::STREAMING_CATEGORIES;
 use crate::state::Shared;
 use crate::util::now_ms;
+use axum::extract::{Path, State};
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::json;
 use serde_json::Value;
 use sqlx::{Sqlite, Transaction};
 
@@ -169,6 +178,142 @@ pub async fn refresh_all(state: &Shared) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Frammento SQL: i titoli (`alias` = elementi) del servizio con un'offerta che conta, una volta sola per
+/// (TMDB, tipo): se l'utente vede un'altra copia migliore (non 4K, poi id più basso) questa si salta.
+/// Solo interi e categorie già validate nelle impostazioni: nessun testo dell'utente.
+pub fn service_filter(alias: &str, user: &AuthUser, categories: &[String], service_id: i64) -> String {
+    let cats: Vec<String> = categories.iter().filter(|c| STREAMING_CATEGORIES.contains(&c.as_str())).map(|c| format!("'{c}'")).collect();
+    let cats = if cats.is_empty() { "NULL".to_string() } else { cats.join(",") };
+    format!(
+        " AND {alias}.id IN (SELECT o.item_id FROM streaming_offers o
+             JOIN streaming_service_providers sp ON sp.provider_id = o.provider_id
+             WHERE sp.service_id = {service_id} AND o.category IN ({cats}))
+          AND NOT EXISTS (SELECT 1 FROM streaming_titles t
+             JOIN streaming_titles t2 ON t2.tmdb_id = t.tmdb_id AND t2.kind = t.kind AND t2.item_id <> t.item_id
+             JOIN items i2 ON i2.id = t2.item_id
+             WHERE t.item_id = {alias}.id AND i2.available = 1 {}
+               AND (t2.uhd < t.uhd OR (t2.uhd = t.uhd AND t2.item_id < t.item_id)))",
+        user.library_filter("i2.library_id")
+    )
+}
+
+/// Servizi attivi con almeno un titolo visibile all'utente: (servizio, film, serie), nell'ordine impostato.
+pub async fn visible_counts(pool: &sqlx::SqlitePool, user: &AuthUser, categories: &[String]) -> anyhow::Result<Vec<(i64, i64, i64)>> {
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM streaming_services WHERE enabled = 1 ORDER BY position, id").fetch_all(pool).await?;
+    let mut out = Vec::new();
+    for id in ids {
+        let sql = format!(
+            "SELECT COALESCE(SUM(i.kind = 'movie'), 0), COALESCE(SUM(i.kind = 'series'), 0) FROM items i
+             WHERE i.available = 1 AND i.kind IN ('movie', 'series') {} {}",
+            user.library_filter("i.library_id"),
+            service_filter("i", user, categories, id)
+        );
+        let (movies, shows): (i64, i64) = sqlx::query_as(&sql).fetch_one(pool).await?;
+        if movies + shows > 0 {
+            out.push((id, movies, shows));
+        }
+    }
+    Ok(out)
+}
+
+pub const CREDIT: &str = "Disponibilità in Italia: JustWatch tramite TMDB";
+
+#[derive(sqlx::FromRow)]
+struct ServiceRow {
+    id: i64,
+    name: String,
+    position: i64,
+    enabled: i64,
+    color: String,
+    color_dark: String,
+    logo_path: Option<String>,
+    custom_logo: i64,
+}
+
+const SERVICE_COLS: &str = "id, name, position, enabled, color, color_dark, logo_path, custom_logo";
+
+fn logo_url(r: &ServiceRow) -> Option<String> {
+    if r.custom_logo != 0 {
+        Some(format!("/api/v1/streaming/services/{}/logo?v={}", r.id, r.position + r.id * 1000))
+    } else {
+        r.logo_path.as_ref().map(|p| format!("https://image.tmdb.org/t/p/w300{p}"))
+    }
+}
+
+fn service_json(r: &ServiceRow) -> Value {
+    json!({ "id": r.id, "name": r.name, "color": r.color, "color_dark": r.color_dark, "logo_url": logo_url(r) })
+}
+
+async fn service_row(state: &Shared, id: i64) -> ApiResult<ServiceRow> {
+    sqlx::query_as::<_, ServiceRow>(&format!("SELECT {SERVICE_COLS} FROM streaming_services WHERE id = ?"))
+        .bind(id)
+        .fetch_optional(&state.db.read)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("Servizio non trovato".into()))
+}
+
+async fn items_of(state: &Shared, user: &AuthUser, sid: i64, extra: &str, order: &str, limit: i64) -> ApiResult<Vec<Value>> {
+    let cats = state.settings.get().streaming.categories.clone();
+    let sql = format!(
+        "{ITEM_SELECT} WHERE i.available = 1 AND i.kind IN ('movie', 'series') {} {} {extra} ORDER BY {order} LIMIT {limit}",
+        user.library_filter("i.library_id"),
+        service_filter("i", user, &cats, sid)
+    );
+    let rows: Vec<ItemRow> = sqlx::query_as(&sql).bind(user.user_id).fetch_all(&state.db.read).await?;
+    Ok(rows.iter().map(|r| item_json(state, r)).collect())
+}
+
+/// Vetrina: i servizi con titoli visibili all'utente, con i conteggi e le ultime locandine.
+async fn list(State(state): State<Shared>, user: AuthUser) -> ApiResult<Json<Value>> {
+    let s = state.settings.get();
+    let counts = visible_counts(&state.db.read, &user, &s.streaming.categories).await.map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    let mut services = Vec::new();
+    for (id, movies, shows) in counts {
+        let r = service_row(&state, id).await?;
+        let mut v = service_json(&r);
+        v["movies"] = json!(movies);
+        v["shows"] = json!(shows);
+        v["posters"] = json!(items_of(&state, &user, id, "", "i.added_at DESC, i.id DESC", 5).await?);
+        services.push(v);
+    }
+    Ok(Json(json!({ "credit": CREDIT, "show_home": s.streaming.show_home, "services": services })))
+}
+
+/// Un servizio: dati e titoli in evidenza (voto alto, con sfondo; prima quelli con il logo, i più recenti).
+async fn detail(State(state): State<Shared>, user: AuthUser, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let r = service_row(&state, id).await?;
+    if r.enabled == 0 {
+        return Err(ApiError::NotFound("Servizio non trovato".into()));
+    }
+    let featured = items_of(
+        &state,
+        &user,
+        id,
+        "AND i.community_rating >= 7.5 AND EXISTS (SELECT 1 FROM images im WHERE im.item_id = i.id AND im.kind = 'backdrop')",
+        "EXISTS (SELECT 1 FROM images im WHERE im.item_id = i.id AND im.kind = 'logo') DESC, i.added_at DESC",
+        5,
+    )
+    .await?;
+    Ok(Json(json!({ "service": service_json(&r), "featured": featured, "credit": CREDIT })))
+}
+
+fn logo_file(state: &Shared, id: i64) -> std::path::PathBuf {
+    state.boot.data_dir.join("streaming").join(format!("{id}.img"))
+}
+
+/// Logo caricato a mano (pubblico come le altre immagini).
+async fn logo(State(state): State<Shared>, Path(id): Path<i64>) -> ApiResult<Response> {
+    let bytes = tokio::fs::read(logo_file(&state, id)).await.map_err(|_| ApiError::NotFound("Logo non trovato".into()))?;
+    let ct = image::guess_format(&bytes).ok().map(|f| f.to_mime_type()).unwrap_or("image/png");
+    Ok(([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "public, max-age=300")], bytes).into_response())
+}
+
+pub fn routes(api: Api) -> Api {
+    api.get("/api/v1/streaming", "Libreria", Access::User, "Servizi streaming con titoli in libreria visibili all'utente", list)
+        .get("/api/v1/streaming/{id}", "Libreria", Access::User, "Un servizio streaming e i suoi titoli in evidenza", detail)
+        .get("/api/v1/streaming/services/{id}/logo", "Libreria", Access::Public, "Logo caricato di un servizio streaming", logo)
+}
+
 /// Dalla manutenzione, ogni minuto: il giorno e l'ora impostati accoda l'aggiornamento completo (una volta).
 pub async fn tick(state: &Shared, weekday: u8, minute_of_day: i64) {
     let s = state.settings.get();
@@ -290,5 +435,82 @@ mod tests {
         assert_eq!(count().await, 0);
         let titles: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM streaming_titles WHERE item_id = 1 AND tmdb_id = 10").fetch_one(&db.read).await.unwrap();
         assert_eq!(titles, 1);
+    }
+
+    fn user(libs: Option<Vec<i64>>) -> crate::auth::AuthUser {
+        let mut perms = crate::auth::Permissions::admin();
+        if let Some(l) = libs {
+            perms.all_libraries = false;
+            perms.library_ids = l;
+        }
+        crate::auth::AuthUser {
+            user_id: 1,
+            token_id: 1,
+            username: "u".into(),
+            is_admin: false,
+            perms,
+            device_id: String::new(),
+            device_name: String::new(),
+            client: String::new(),
+            ip: None,
+        }
+    }
+
+    /// Librerie Film (1) e Film 4K (2): A (TMDB 10) in entrambe (id 1 e 2, la 2 in 4K) su Netflix in abbonamento,
+    /// B (id 3, TMDB 20) solo a noleggio su Netflix.
+    async fn two_copies(db: &Db) {
+        for q in [
+            "INSERT INTO libraries (id, name, kind, created_at) VALUES (1, 'Film', 'movies', 0), (2, 'Film 4K', 'movies', 0)",
+            "INSERT INTO library_paths (id, library_id, path) VALUES (1, 1, '/a'), (2, 2, '/b')",
+            "INSERT INTO items (id, library_id, kind, title, sort_title, added_at, updated_at) VALUES
+               (1, 1, 'movie', 'A', 'a', 0, 0), (2, 2, 'movie', 'A', 'a', 0, 0), (3, 1, 'movie', 'B', 'b', 0, 0)",
+            "INSERT INTO media_files (id, item_id, library_path_id, relative_path, size, mtime, added_at) VALUES (2, 2, 2, 'a.mkv', 1, 0, 0)",
+            "INSERT INTO media_streams (file_id, stream_index, kind, codec, width, height) VALUES (2, 0, 'video', 'hevc', 3840, 2160)",
+            "INSERT INTO streaming_titles (item_id, tmdb_id, kind, uhd, checked_at) VALUES (1, 10, 'movie', 0, 0), (2, 10, 'movie', 1, 0), (3, 20, 'movie', 0, 0)",
+            "INSERT INTO streaming_offers (item_id, provider_id, category) VALUES (1, 8, 'flatrate'), (2, 8, 'flatrate'), (3, 8, 'rent')",
+        ] {
+            sqlx::query(q).execute(&db.write).await.unwrap();
+        }
+    }
+
+    async fn on_service(db: &Db, u: &crate::auth::AuthUser, cats: &[&str]) -> Vec<i64> {
+        let cats: Vec<String> = cats.iter().map(|c| c.to_string()).collect();
+        let sql = format!(
+            "SELECT i.id FROM items i WHERE i.available = 1 {} {} ORDER BY i.id",
+            u.library_filter("i.library_id"),
+            super::service_filter("i", u, &cats, 1)
+        );
+        sqlx::query_scalar(&sql).fetch_all(&db.read).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn dedupe_prefers_hd() {
+        let (_d, db) = test_db().await;
+        two_copies(&db).await;
+        assert_eq!(on_service(&db, &user(None), &["flatrate", "free", "ads"]).await, [1]);
+    }
+
+    #[tokio::test]
+    async fn dedupe_respects_visibility() {
+        let (_d, db) = test_db().await;
+        two_copies(&db).await;
+        assert_eq!(on_service(&db, &user(Some(vec![2])), &["flatrate"]).await, [2]);
+    }
+
+    #[tokio::test]
+    async fn rent_does_not_count() {
+        let (_d, db) = test_db().await;
+        two_copies(&db).await;
+        assert_eq!(on_service(&db, &user(None), &["flatrate"]).await, [1]);
+        assert_eq!(on_service(&db, &user(None), &["flatrate", "rent"]).await, [1, 3]);
+    }
+
+    #[tokio::test]
+    async fn services_hide_empty() {
+        let (_d, db) = test_db().await;
+        two_copies(&db).await;
+        let cats = vec!["flatrate".to_string()];
+        assert_eq!(super::visible_counts(&db.read, &user(None), &cats).await.unwrap(), [(1, 1, 0)]);
+        assert!(super::visible_counts(&db.read, &user(Some(vec![])), &cats).await.unwrap().is_empty());
     }
 }

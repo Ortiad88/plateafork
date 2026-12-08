@@ -184,6 +184,8 @@ struct ListQuery {
     video: Option<String>,
     /// Testo da cercare nel titolo (anche originale), parola per parola con prefisso.
     q: Option<String>,
+    /// Servizio streaming: solo i suoi titoli (una copia per titolo).
+    service: Option<i64>,
     cursor: Option<String>,
     limit: Option<i64>,
 }
@@ -252,6 +254,9 @@ async fn list(State(state): State<Shared>, user: AuthUser, Query(q): Query<ListQ
         Some(true) => sql.push_str(" AND COALESCE(u.played, 0) = 1"),
         Some(false) => sql.push_str(" AND COALESCE(u.played, 0) = 0"),
         None => {}
+    }
+    if let Some(sid) = q.service {
+        sql.push_str(&crate::streaming::service_filter("i", &user, &state.settings.get().streaming.categories, sid));
     }
     if q.favorite == Some(true) {
         sql.push_str(" AND COALESCE(u.favorite, 0) = 1");
