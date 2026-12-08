@@ -3,7 +3,7 @@
 
 use crate::api::items::{item_json, ItemRow, ITEM_SELECT};
 use crate::api::{Access, Api};
-use crate::auth::AuthUser;
+use crate::auth::{AdminUser, AuthUser};
 use crate::error::{ApiError, ApiResult};
 use crate::jobs::{self, priority, JobKind};
 use crate::settings::STREAMING_CATEGORIES;
@@ -202,18 +202,23 @@ pub async fn visible_counts(pool: &sqlx::SqlitePool, user: &AuthUser, categories
     let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM streaming_services WHERE enabled = 1 ORDER BY position, id").fetch_all(pool).await?;
     let mut out = Vec::new();
     for id in ids {
-        let sql = format!(
-            "SELECT COALESCE(SUM(i.kind = 'movie'), 0), COALESCE(SUM(i.kind = 'series'), 0) FROM items i
-             WHERE i.available = 1 AND i.kind IN ('movie', 'series') {} {}",
-            user.library_filter("i.library_id"),
-            service_filter("i", user, categories, id)
-        );
-        let (movies, shows): (i64, i64) = sqlx::query_as(&sql).fetch_one(pool).await?;
+        let (movies, shows) = count_service(pool, user, categories, id).await?;
         if movies + shows > 0 {
             out.push((id, movies, shows));
         }
     }
     Ok(out)
+}
+
+/// Film e serie del servizio visibili all'utente.
+async fn count_service(pool: &sqlx::SqlitePool, user: &AuthUser, categories: &[String], id: i64) -> anyhow::Result<(i64, i64)> {
+    let sql = format!(
+        "SELECT COALESCE(SUM(i.kind = 'movie'), 0), COALESCE(SUM(i.kind = 'series'), 0) FROM items i
+         WHERE i.available = 1 AND i.kind IN ('movie', 'series') {} {}",
+        user.library_filter("i.library_id"),
+        service_filter("i", user, categories, id)
+    );
+    Ok(sqlx::query_as(&sql).fetch_one(pool).await?)
 }
 
 pub const CREDIT: &str = "Disponibilità in Italia: JustWatch tramite TMDB";
@@ -308,10 +313,228 @@ async fn logo(State(state): State<Shared>, Path(id): Path<i64>) -> ApiResult<Res
     Ok(([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "public, max-age=300")], bytes).into_response())
 }
 
+// ---- Amministrazione ----
+
+/// Mette un provider TMDB in un servizio (lo toglie da quello in cui era: un provider sta in un solo servizio).
+pub async fn assign_provider(pool: &sqlx::SqlitePool, provider_id: i64, service_id: i64) -> anyhow::Result<()> {
+    sqlx::query("INSERT OR REPLACE INTO streaming_service_providers (provider_id, service_id) VALUES (?, ?)")
+        .bind(provider_id)
+        .bind(service_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Provider con offerte che contano e senza un servizio attivo: (provider, nome, logo TMDB, titoli).
+pub async fn found_providers(pool: &sqlx::SqlitePool, categories: &[String]) -> anyhow::Result<Vec<(i64, String, Option<String>, i64)>> {
+    let cats: Vec<String> = categories.iter().filter(|c| STREAMING_CATEGORIES.contains(&c.as_str())).map(|c| format!("'{c}'")).collect();
+    let cats = if cats.is_empty() { "NULL".to_string() } else { cats.join(",") };
+    let sql = format!(
+        "SELECT o.provider_id, COALESCE(p.name, 'Provider ' || o.provider_id), p.logo_path, COUNT(DISTINCT o.item_id) AS n
+         FROM streaming_offers o LEFT JOIN streaming_providers p ON p.provider_id = o.provider_id
+         WHERE o.category IN ({cats}) AND o.provider_id NOT IN (
+             SELECT sp.provider_id FROM streaming_service_providers sp JOIN streaming_services s ON s.id = sp.service_id WHERE s.enabled = 1)
+         GROUP BY o.provider_id ORDER BY n DESC, o.provider_id"
+    );
+    Ok(sqlx::query_as(&sql).fetch_all(pool).await?)
+}
+
+/// "Attiva": un servizio nuovo, in fondo, con nome e logo del provider.
+pub async fn create_from_provider(pool: &sqlx::SqlitePool, provider_id: i64) -> anyhow::Result<i64> {
+    let (name, logo): (String, Option<String>) = sqlx::query_as("SELECT name, logo_path FROM streaming_providers WHERE provider_id = ?")
+        .bind(provider_id)
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or((format!("Provider {provider_id}"), None));
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO streaming_services (name, position, color, color_dark, logo_path)
+         VALUES (?, (SELECT COALESCE(MAX(position), -1) + 1 FROM streaming_services), '#3a3a44', '#111114', ?) RETURNING id",
+    )
+    .bind(name)
+    .bind(logo)
+    .fetch_one(pool)
+    .await?;
+    assign_provider(pool, provider_id, id).await?;
+    Ok(id)
+}
+
+fn tmdb_logo(p: Option<&str>) -> Option<String> {
+    p.map(|p| format!("https://image.tmdb.org/t/p/w300{p}"))
+}
+
+async fn admin_get(State(state): State<Shared>, AdminUser(admin): AdminUser) -> ApiResult<Json<Value>> {
+    let s = state.settings.get();
+    let cats = &s.streaming.categories;
+    let rows: Vec<ServiceRow> =
+        sqlx::query_as(&format!("SELECT {SERVICE_COLS} FROM streaming_services ORDER BY position, id")).fetch_all(&state.db.read).await?;
+    let providers: Vec<(i64, i64, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT sp.service_id, sp.provider_id, p.name, p.logo_path FROM streaming_service_providers sp
+         LEFT JOIN streaming_providers p ON p.provider_id = sp.provider_id ORDER BY COALESCE(p.priority, 999), sp.provider_id",
+    )
+    .fetch_all(&state.db.read)
+    .await?;
+    let err = |e: anyhow::Error| ApiError::BadRequest(format!("{e:#}"));
+    let mut services = Vec::new();
+    for r in &rows {
+        let (movies, shows) = count_service(&state.db.read, &admin, cats, r.id).await.map_err(err)?;
+        let mut v = service_json(r);
+        v["enabled"] = json!(r.enabled != 0);
+        v["custom_logo"] = json!(r.custom_logo != 0);
+        v["movies"] = json!(movies);
+        v["shows"] = json!(shows);
+        v["providers"] = providers
+            .iter()
+            .filter(|p| p.0 == r.id)
+            .map(|p| json!({ "id": p.1, "name": p.2.clone().unwrap_or_else(|| format!("Provider {}", p.1)), "logo_url": tmdb_logo(p.3.as_deref()) }))
+            .collect();
+        services.push(v);
+    }
+    let found: Vec<Value> = found_providers(&state.db.read, cats)
+        .await
+        .map_err(err)?
+        .into_iter()
+        .map(|(id, name, logo, titles)| json!({ "provider_id": id, "name": name, "logo_url": tmdb_logo(logo.as_deref()), "titles": titles }))
+        .collect();
+    let (started_at, finished_at, checked, errors, without_tmdb): (Option<i64>, Option<i64>, i64, i64, i64) =
+        sqlx::query_as("SELECT started_at, finished_at, checked, errors, without_tmdb FROM streaming_status WHERE id = 1").fetch_one(&state.db.read).await?;
+    Ok(Json(json!({
+        "services": services,
+        "found": found,
+        "status": { "started_at": started_at, "finished_at": finished_at, "checked": checked, "errors": errors, "without_tmdb": without_tmdb },
+        "tmdb_key": !s.metadata.tmdb_api_key.trim().is_empty(),
+        "credit": CREDIT,
+    })))
+}
+
+#[derive(serde::Deserialize)]
+struct ProviderReq {
+    provider_id: i64,
+}
+
+async fn admin_create(State(state): State<Shared>, _a: AdminUser, Json(q): Json<ProviderReq>) -> ApiResult<Json<Value>> {
+    let id = create_from_provider(&state.db.write, q.provider_id).await.map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    Ok(Json(json!({ "id": id })))
+}
+
+#[derive(serde::Deserialize)]
+struct ServicePatch {
+    name: Option<String>,
+    color: Option<String>,
+    color_dark: Option<String>,
+    enabled: Option<bool>,
+}
+
+fn valid_color(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
+}
+
+async fn admin_patch(State(state): State<Shared>, _a: AdminUser, Path(id): Path<i64>, Json(q): Json<ServicePatch>) -> ApiResult<Json<Value>> {
+    service_row(&state, id).await?;
+    if let Some(n) = &q.name {
+        let n = n.trim();
+        if n.is_empty() || n.chars().count() > 60 {
+            return Err(ApiError::BadRequest("Nome: da 1 a 60 caratteri".into()));
+        }
+        sqlx::query("UPDATE streaming_services SET name = ? WHERE id = ?").bind(n).bind(id).execute(&state.db.write).await?;
+    }
+    for (col, v) in [("color", &q.color), ("color_dark", &q.color_dark)] {
+        if let Some(c) = v {
+            if !valid_color(c) {
+                return Err(ApiError::BadRequest("Colore: formato #rrggbb".into()));
+            }
+            sqlx::query(&format!("UPDATE streaming_services SET {col} = ? WHERE id = ?")).bind(c).bind(id).execute(&state.db.write).await?;
+        }
+    }
+    if let Some(e) = q.enabled {
+        sqlx::query("UPDATE streaming_services SET enabled = ? WHERE id = ?").bind(e).bind(id).execute(&state.db.write).await?;
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(serde::Deserialize)]
+struct OrderReq {
+    ids: Vec<i64>,
+}
+
+async fn admin_order(State(state): State<Shared>, _a: AdminUser, Json(q): Json<OrderReq>) -> ApiResult<Json<Value>> {
+    let mut tx = state.db.write.begin().await?;
+    for (n, id) in q.ids.iter().enumerate() {
+        sqlx::query("UPDATE streaming_services SET position = ? WHERE id = ?").bind(n as i64).bind(id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(serde::Deserialize)]
+struct AssignReq {
+    service_id: i64,
+}
+
+async fn admin_assign(State(state): State<Shared>, _a: AdminUser, Path(pid): Path<i64>, Json(q): Json<AssignReq>) -> ApiResult<Json<Value>> {
+    service_row(&state, q.service_id).await?;
+    assign_provider(&state.db.write, pid, q.service_id).await.map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn admin_split(State(state): State<Shared>, _a: AdminUser, Path(pid): Path<i64>) -> ApiResult<Json<Value>> {
+    sqlx::query("DELETE FROM streaming_service_providers WHERE provider_id = ?").bind(pid).execute(&state.db.write).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn admin_delete(State(state): State<Shared>, _a: AdminUser, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    sqlx::query("DELETE FROM streaming_services WHERE id = ?").bind(id).execute(&state.db.write).await?;
+    let _ = tokio::fs::remove_file(logo_file(&state, id)).await;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn admin_logo_upload(State(state): State<Shared>, _a: AdminUser, Path(id): Path<i64>, body: axum::body::Bytes) -> ApiResult<Json<Value>> {
+    service_row(&state, id).await?;
+    let ok = matches!(image::guess_format(&body), Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP));
+    if !ok || body.len() > 2 * 1024 * 1024 {
+        return Err(ApiError::BadRequest("Logo: PNG, JPEG o WebP fino a 2 MB".into()));
+    }
+    let path = logo_file(&state, id);
+    if let Some(dir) = path.parent() {
+        tokio::fs::create_dir_all(dir).await.map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    }
+    tokio::fs::write(&path, &body).await.map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    sqlx::query("UPDATE streaming_services SET custom_logo = 1 WHERE id = ?").bind(id).execute(&state.db.write).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn admin_logo_reset(State(state): State<Shared>, _a: AdminUser, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let _ = tokio::fs::remove_file(logo_file(&state, id)).await;
+    sqlx::query(
+        "UPDATE streaming_services SET custom_logo = 0, logo_path = (SELECT pr.logo_path FROM streaming_service_providers sp
+           JOIN streaming_providers pr ON pr.provider_id = sp.provider_id
+           WHERE sp.service_id = streaming_services.id AND pr.logo_path IS NOT NULL ORDER BY pr.priority, sp.provider_id LIMIT 1)
+         WHERE id = ?",
+    )
+    .bind(id)
+    .execute(&state.db.write)
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn admin_refresh(State(state): State<Shared>, _a: AdminUser) -> ApiResult<Json<Value>> {
+    jobs::enqueue(&state, JobKind::StreamingRefresh, priority::INTERACTIVE, None).await.map_err(|e| ApiError::BadRequest(format!("{e:#}")))?;
+    Ok(Json(json!({ "ok": true })))
+}
+
 pub fn routes(api: Api) -> Api {
     api.get("/api/v1/streaming", "Libreria", Access::User, "Servizi streaming con titoli in libreria visibili all'utente", list)
         .get("/api/v1/streaming/{id}", "Libreria", Access::User, "Un servizio streaming e i suoi titoli in evidenza", detail)
         .get("/api/v1/streaming/services/{id}/logo", "Libreria", Access::Public, "Logo caricato di un servizio streaming", logo)
+        .get("/api/v1/admin/streaming", "Streaming", Access::Admin, "Servizi, provider trovati e stato dell'aggiornamento", admin_get)
+        .post("/api/v1/admin/streaming/services", "Streaming", Access::Admin, "Attiva un provider come nuovo servizio", admin_create)
+        .patch("/api/v1/admin/streaming/services/{id}", "Streaming", Access::Admin, "Nome, colori, attivo", admin_patch)
+        .delete("/api/v1/admin/streaming/services/{id}", "Streaming", Access::Admin, "Elimina un servizio", admin_delete)
+        .post("/api/v1/admin/streaming/services/{id}/logo", "Streaming", Access::Admin, "Carica il logo (PNG, JPEG, WebP)", admin_logo_upload)
+        .delete("/api/v1/admin/streaming/services/{id}/logo", "Streaming", Access::Admin, "Torna al logo di TMDB", admin_logo_reset)
+        .put("/api/v1/admin/streaming/order", "Streaming", Access::Admin, "Ordine dei servizi", admin_order)
+        .put("/api/v1/admin/streaming/providers/{provider_id}", "Streaming", Access::Admin, "Mette un provider in un servizio", admin_assign)
+        .delete("/api/v1/admin/streaming/providers/{provider_id}", "Streaming", Access::Admin, "Toglie un provider dal suo servizio", admin_split)
+        .post("/api/v1/admin/streaming/refresh", "Streaming", Access::Admin, "Accoda l'aggiornamento completo", admin_refresh)
 }
 
 /// Dalla manutenzione, ogni minuto: il giorno e l'ora impostati accoda l'aggiornamento completo (una volta).
@@ -512,5 +735,34 @@ mod tests {
         let cats = vec!["flatrate".to_string()];
         assert_eq!(super::visible_counts(&db.read, &user(None), &cats).await.unwrap(), [(1, 1, 0)]);
         assert!(super::visible_counts(&db.read, &user(Some(vec![])), &cats).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn merge_moves_provider() {
+        let (_d, db) = test_db().await;
+        super::assign_provider(&db.write, 10, 1).await.unwrap();
+        let owner: i64 = sqlx::query_scalar("SELECT service_id FROM streaming_service_providers WHERE provider_id = 10").fetch_one(&db.read).await.unwrap();
+        assert_eq!(owner, 1);
+        let prime: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM streaming_service_providers WHERE service_id = 2").fetch_one(&db.read).await.unwrap();
+        assert_eq!(prime, 30);
+    }
+
+    #[tokio::test]
+    async fn found_lists_unassigned() {
+        let (_d, db) = test_db().await;
+        one_movie(&db).await;
+        for q in [
+            "INSERT INTO streaming_providers (provider_id, name, logo_path) VALUES (35, 'Rakuten TV', '/r.png')",
+            "INSERT INTO streaming_offers (item_id, provider_id, category) VALUES (1, 35, 'flatrate'), (1, 8, 'flatrate'), (1, 99, 'rent')",
+        ] {
+            sqlx::query(q).execute(&db.write).await.unwrap();
+        }
+        let cats = vec!["flatrate".to_string()];
+        let found = super::found_providers(&db.read, &cats).await.unwrap();
+        assert_eq!(found.iter().map(|f| (f.0, f.1.as_str(), f.3)).collect::<Vec<_>>(), [(35, "Rakuten TV", 1)]);
+        let sid = super::create_from_provider(&db.write, 35).await.unwrap();
+        let name: String = sqlx::query_scalar("SELECT name FROM streaming_services WHERE id = ?").bind(sid).fetch_one(&db.read).await.unwrap();
+        assert_eq!(name, "Rakuten TV");
+        assert!(super::found_providers(&db.read, &cats).await.unwrap().is_empty());
     }
 }
