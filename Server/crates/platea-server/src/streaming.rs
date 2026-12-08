@@ -143,48 +143,99 @@ pub async fn link_by_name(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Dopo tanti errori di fila TMDB è irraggiungibile (o la chiave non vale): inutile insistere su tutto il catalogo.
+pub const MAX_ERRORS_IN_A_ROW: usize = 25;
+
+/// Controlla i titoli uno per uno; restituisce (verificati, errori). Dopo `MAX_ERRORS_IN_A_ROW` errori di fila si
+/// ferma e conta come errori anche i titoli rimasti. `progress` riceve i conteggi ogni 200 titoli.
+pub async fn check_titles<F, Fut, P, PFut>(ids: &[i64], check: F, progress: P) -> (i64, i64)
+where
+    F: Fn(i64) -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<bool>>,
+    P: Fn(i64, i64) -> PFut,
+    PFut: std::future::Future<Output = ()>,
+{
+    let (mut checked, mut errors, mut in_a_row) = (0i64, 0i64, 0usize);
+    for (n, id) in ids.iter().enumerate() {
+        match check(*id).await {
+            Ok(_) => {
+                checked += 1;
+                in_a_row = 0;
+            }
+            Err(e) => {
+                errors += 1;
+                in_a_row += 1;
+                tracing::debug!(item = id, error = %e, "disponibilità non verificata");
+                if in_a_row >= MAX_ERRORS_IN_A_ROW {
+                    errors += (ids.len() - n - 1) as i64;
+                    tracing::warn!(error = %e, "troppi errori di fila: aggiornamento dei servizi streaming interrotto");
+                    break;
+                }
+            }
+        }
+        if n % 200 == 199 {
+            progress(checked, errors).await;
+        }
+    }
+    (checked, errors)
+}
+
 /// Aggiornamento completo: tutti i film e le serie con TMDB, senza cache. Gli errori non tolgono nulla.
+/// La fine (`finished_at`) si scrive sempre, anche se qualcosa va storto a metà.
 pub async fn refresh_all(state: &Shared) -> anyhow::Result<()> {
-    let status = |sql: &'static str| sqlx::query(sql);
-    status("UPDATE streaming_status SET started_at = ?, finished_at = NULL, checked = 0, errors = 0, without_tmdb = 0 WHERE id = 1")
+    sqlx::query("UPDATE streaming_status SET started_at = ?, finished_at = NULL, checked = 0, errors = 0, without_tmdb = 0 WHERE id = 1")
         .bind(now_ms())
         .execute(&state.db.write)
         .await?;
+    let res = refresh_body(state).await;
+    let end = match &res {
+        Ok((checked, errors, without)) => {
+            tracing::info!(checked, errors, without_tmdb = without, "servizi streaming aggiornati");
+            sqlx::query("UPDATE streaming_status SET finished_at = ?, checked = ?, errors = ?, without_tmdb = ? WHERE id = 1")
+                .bind(now_ms())
+                .bind(checked)
+                .bind(errors)
+                .bind(without)
+                .execute(&state.db.write)
+                .await
+        }
+        Err(_) => sqlx::query("UPDATE streaming_status SET finished_at = ? WHERE id = 1").bind(now_ms()).execute(&state.db.write).await,
+    };
+    res?;
+    end?;
+    Ok(())
+}
+
+async fn refresh_body(state: &Shared) -> anyhow::Result<(i64, i64, i64)> {
     const HAS_TMDB: &str = "EXISTS (SELECT 1 FROM external_ids e WHERE e.item_id = i.id AND e.provider = 'tmdb')";
     let ids: Vec<i64> = sqlx::query_scalar(&format!("SELECT i.id FROM items i WHERE i.kind IN ('movie', 'series') AND {HAS_TMDB} ORDER BY i.id"))
         .fetch_all(&state.db.read)
         .await?;
     let without: i64 =
         sqlx::query_scalar(&format!("SELECT COUNT(*) FROM items i WHERE i.kind IN ('movie', 'series') AND NOT {HAS_TMDB}")).fetch_one(&state.db.read).await?;
-    let (mut checked, mut errors) = (0i64, 0i64);
     if state.settings.get().metadata.tmdb_api_key.trim().is_empty() {
-        errors = ids.len() as i64;
-    } else {
-        if let Err(e) = sync_catalog(state).await {
-            tracing::warn!(error = %e, "catalogo dei servizi streaming non aggiornato");
-        }
-        for (n, id) in ids.iter().enumerate() {
-            match refresh_title(state, *id, 0).await {
-                Ok(_) => checked += 1,
-                Err(e) => {
-                    errors += 1;
-                    tracing::debug!(item = id, error = %e, "disponibilità non verificata");
-                }
-            }
-            if n % 200 == 199 {
-                status("UPDATE streaming_status SET checked = ?, errors = ? WHERE id = 1").bind(checked).bind(errors).execute(&state.db.write).await?;
-            }
-        }
+        return Ok((0, ids.len() as i64, without));
     }
-    status("UPDATE streaming_status SET finished_at = ?, checked = ?, errors = ?, without_tmdb = ? WHERE id = 1")
-        .bind(now_ms())
-        .bind(checked)
-        .bind(errors)
-        .bind(without)
-        .execute(&state.db.write)
-        .await?;
-    tracing::info!(checked, errors, without_tmdb = without, "servizi streaming aggiornati");
-    Ok(())
+    if let Err(e) = sync_catalog(state).await {
+        tracing::warn!(error = %e, "catalogo dei servizi streaming non aggiornato");
+    }
+    let (checked, errors) = check_titles(
+        &ids,
+        |id| refresh_title(state, id, 0),
+        |checked, errors| async move {
+            let r = sqlx::query("UPDATE streaming_status SET checked = ?, errors = ? WHERE id = 1").bind(checked).bind(errors).execute(&state.db.write).await;
+            if let Err(e) = r {
+                tracing::debug!(error = %e, "avanzamento streaming non salvato");
+            }
+        },
+    )
+    .await;
+    Ok((checked, errors, without))
+}
+
+/// Il giorno impostato, per tutta l'ora impostata (non solo il minuto esatto: un minuto saltato non fa perdere la settimana).
+pub fn refresh_due(weekday: u8, minute_of_day: i64, set_weekday: u8, set_hour: u8) -> bool {
+    weekday == set_weekday && minute_of_day / 60 == set_hour as i64
 }
 
 /// Frammento SQL: i titoli (`alias` = elementi) del servizio con un'offerta che conta, una volta sola per
@@ -546,10 +597,11 @@ pub fn routes(api: Api) -> Api {
         .post("/api/v1/admin/streaming/refresh", "Streaming", Access::Admin, "Accoda l'aggiornamento completo", admin_refresh)
 }
 
-/// Dalla manutenzione, ogni minuto: il giorno e l'ora impostati accoda l'aggiornamento completo (una volta).
+/// Dalla manutenzione, ogni minuto: il giorno e l'ora impostati accoda l'aggiornamento completo (una volta: chi è
+/// partito da meno di 20 ore non riparte).
 pub async fn tick(state: &Shared, weekday: u8, minute_of_day: i64) {
     let s = state.settings.get();
-    if weekday != s.streaming.refresh_weekday || minute_of_day != s.streaming.refresh_hour as i64 * 60 {
+    if !refresh_due(weekday, minute_of_day, s.streaming.refresh_weekday, s.streaming.refresh_hour) {
         return;
     }
     let last: Option<i64> = sqlx::query_scalar("SELECT started_at FROM streaming_status WHERE id = 1").fetch_one(&state.db.read).await.ok().flatten();
@@ -799,5 +851,44 @@ mod tests {
         assert_eq!(of(17).await, [2285, 2785]);
         let pending: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM streaming_services WHERE link_by_name IS NOT NULL").fetch_one(&db.read).await.unwrap();
         assert_eq!(pending, 0);
+    }
+
+    #[test]
+    fn weekly_refresh_due_all_hour() {
+        assert!(super::refresh_due(1, 6 * 60, 1, 6));
+        assert!(super::refresh_due(1, 6 * 60 + 7, 1, 6));
+        assert!(!super::refresh_due(1, 7 * 60, 1, 6));
+        assert!(!super::refresh_due(2, 6 * 60, 1, 6));
+    }
+
+    #[tokio::test]
+    async fn refresh_stops_after_repeated_errors() {
+        let ids: Vec<i64> = (0..1000).collect();
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let (checked, errors) = super::check_titles(
+            &ids,
+            |_| {
+                calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                async { Err(anyhow::anyhow!("TMDB irraggiungibile")) }
+            },
+            |_, _| async {},
+        )
+        .await;
+        assert_eq!((checked, errors), (0, 1000));
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), super::MAX_ERRORS_IN_A_ROW);
+        // Errori sparsi: si va fino in fondo.
+        let (checked, errors) = super::check_titles(
+            &ids,
+            |id| async move {
+                if id % 10 == 0 {
+                    Err(anyhow::anyhow!("x"))
+                } else {
+                    Ok(true)
+                }
+            },
+            |_, _| async {},
+        )
+        .await;
+        assert_eq!((checked, errors), (900, 100));
     }
 }
