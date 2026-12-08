@@ -470,6 +470,42 @@ impl Default for NodeSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+#[schemars(title = "Streaming")]
+pub struct StreamingSettings {
+    /// Offerte che contano per mettere un titolo in un servizio: flatrate (abbonamento), free, ads, rent, buy.
+    #[schemars(title = "Offerte che contano")]
+    pub categories: Vec<String>,
+    /// Giorno dell'aggiornamento settimanale (0 = domenica, 1 = lunedì).
+    #[schemars(title = "Giorno dell'aggiornamento", range(min = 0, max = 6))]
+    pub refresh_weekday: u8,
+    /// Ora dell'aggiornamento settimanale (ora del server).
+    #[schemars(title = "Ora dell'aggiornamento", range(min = 0, max = 23))]
+    pub refresh_hour: u8,
+    /// La fila "I tuoi servizi" nella Home (per tutti).
+    #[schemars(title = "Fila dei servizi in Home")]
+    pub show_home: bool,
+    /// Paese delle disponibilità (codice ISO, es. IT).
+    #[schemars(title = "Paese")]
+    pub country: String,
+}
+
+impl Default for StreamingSettings {
+    fn default() -> Self {
+        StreamingSettings {
+            categories: vec!["flatrate".into(), "free".into(), "ads".into()],
+            refresh_weekday: 1,
+            refresh_hour: 6,
+            show_home: true,
+            country: "IT".into(),
+        }
+    }
+}
+
+/// Le categorie di offerta di TMDB.
+pub const STREAMING_CATEGORIES: &[&str] = &["flatrate", "free", "ads", "rent", "buy"];
+
 /// Campi di testo lunghi: nella dashboard diventano aree di testo.
 pub const MULTILINE_FIELDS: &[(&str, &str)] = &[("general", "login_message"), ("general", "custom_css")];
 
@@ -483,9 +519,10 @@ pub struct AllSettings {
     pub scanner: ScannerSettings,
     pub notifications: NotificationSettings,
     pub nodes: NodeSettings,
+    pub streaming: StreamingSettings,
 }
 
-pub const GROUPS: &[&str] = &["general", "network", "playback", "transcode", "metadata", "scanner", "notifications", "nodes"];
+pub const GROUPS: &[&str] = &["general", "network", "playback", "transcode", "metadata", "scanner", "notifications", "nodes", "streaming"];
 
 #[derive(Clone)]
 pub struct Settings {
@@ -509,6 +546,7 @@ impl Settings {
             scanner: load_group(&rows, "scanner"),
             notifications: load_group(&rows, "notifications"),
             nodes: load_group(&rows, "nodes"),
+            streaming: load_group(&rows, "streaming"),
         };
         Ok(Settings { inner: Arc::new(RwLock::new(Arc::new(all))), db })
     }
@@ -528,6 +566,7 @@ impl Settings {
         out.insert("scanner".into(), serde_json::to_value(schemars::schema_for!(ScannerSettings)).unwrap());
         out.insert("notifications".into(), serde_json::to_value(schemars::schema_for!(NotificationSettings)).unwrap());
         out.insert("nodes".into(), serde_json::to_value(schemars::schema_for!(NodeSettings)).unwrap());
+        out.insert("streaming".into(), serde_json::to_value(schemars::schema_for!(StreamingSettings)).unwrap());
         // Segna i segreti e i campi che richiedono riavvio.
         for (grp, field) in SECRET_FIELDS {
             if let Some(p) = out.get_mut(*grp).and_then(|s| s.pointer_mut(&format!("/properties/{field}"))) {
@@ -559,6 +598,7 @@ impl Settings {
             "scanner": all.scanner,
             "notifications": all.notifications,
             "nodes": all.nodes,
+            "streaming": all.streaming,
         });
         for (grp, field) in SECRET_FIELDS {
             if let Some(g) = v.get_mut(*grp).and_then(|g| g.as_object_mut()) {
@@ -580,6 +620,7 @@ impl Settings {
             "scanner" => serde_json::to_value(&all.scanner).ok()?,
             "notifications" => serde_json::to_value(&all.notifications).ok()?,
             "nodes" => serde_json::to_value(&all.nodes).ok()?,
+            "streaming" => serde_json::to_value(&all.streaming).ok()?,
             _ => return None,
         })
     }
@@ -618,6 +659,7 @@ impl Settings {
             "scanner" => next.scanner = serde_json::from_value(merged.clone()).map_err(parse_err)?,
             "notifications" => next.notifications = serde_json::from_value(merged.clone()).map_err(parse_err)?,
             "nodes" => next.nodes = serde_json::from_value(merged.clone()).map_err(parse_err)?,
+            "streaming" => next.streaming = serde_json::from_value(merged.clone()).map_err(parse_err)?,
             _ => unreachable!(),
         }
         validate(&next)?;
@@ -684,6 +726,16 @@ fn validate(s: &AllSettings) -> Result<(), String> {
     if s.general.custom_css.len() > 64 * 1024 {
         return Err("Il CSS personalizzato può essere al massimo di 64 KB".into());
     }
+    if let Some(c) = s.streaming.categories.iter().find(|c| !STREAMING_CATEGORIES.contains(&c.as_str())) {
+        return Err(format!("Offerta sconosciuta: {c} (flatrate, free, ads, rent, buy)"));
+    }
+    if s.streaming.refresh_weekday > 6 || s.streaming.refresh_hour > 23 {
+        return Err("Giorno (0-6) o ora (0-23) dell'aggiornamento non validi".into());
+    }
+    let c = &s.streaming.country;
+    if c.len() != 2 || !c.chars().all(|x| x.is_ascii_uppercase()) {
+        return Err("Paese: due lettere maiuscole (es. IT)".into());
+    }
     let u = s.nodes.server_url.trim();
     if !u.is_empty() && !(u.starts_with("http://") || u.starts_with("https://")) {
         return Err("Indirizzo del server per i nodi non valido (serve http:// o https://)".into());
@@ -703,5 +755,14 @@ mod tests {
     #[test]
     fn defaults_are_valid() {
         assert_eq!(validate(&AllSettings::default()), Ok(()));
+    }
+
+    #[test]
+    fn streaming_rejects_unknown_category() {
+        let mut s = AllSettings::default();
+        s.streaming.categories = vec!["rent".into(), "x".into()];
+        assert!(validate(&s).is_err());
+        s.streaming.categories = vec!["rent".into(), "buy".into()];
+        assert_eq!(validate(&s), Ok(()));
     }
 }

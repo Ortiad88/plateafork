@@ -57,9 +57,10 @@ pub struct UserPrefs {
     pub max_bitrate_remote: u64,
 }
 
-pub const HOME_SECTIONS: &[&str] = &["resume", "listening", "on_air", "next_up", "recent"];
+pub const HOME_SECTIONS: &[&str] = &["resume", "services", "listening", "on_air", "next_up", "recent"];
 /// 2: "listening" (continua ad ascoltare, audiolibri). 3: "on_air" (in onda ora sui canali preferiti).
-const HOME_SECTIONS_VERSION: u32 = 3;
+/// 4: "services" (i servizi streaming).
+const HOME_SECTIONS_VERSION: u32 = 4;
 
 impl Default for UserPrefs {
     fn default() -> Self {
@@ -104,7 +105,7 @@ impl UserPrefs {
         let mut seen = std::collections::HashSet::new();
         self.home_sections.retain(|s| HOME_SECTIONS.contains(&s.as_str()) && seen.insert(s.clone()));
         // Sezioni nuove: compaiono una volta, dopo quella che le precede nell'ordine predefinito.
-        for (version, section, after) in [(2, "listening", "resume"), (3, "on_air", "listening")] {
+        for (version, section, after) in [(2, "listening", "resume"), (3, "on_air", "listening"), (4, "services", "resume")] {
             if self.home_sections_version < version && !self.home_sections.iter().any(|s| s == section) {
                 let at = self.home_sections.iter().position(|s| s == after).map(|i| i + 1).unwrap_or(0);
                 self.home_sections.insert(at, section.into());
@@ -252,14 +253,24 @@ mod tests {
         assert_eq!(p.skip_forward_seconds, 300);
         assert_eq!(p.theme, "auto");
         // Preferenze salvate prima degli audiolibri: "Continua ad ascoltare" compare dopo "Continua a guardare".
-        assert_eq!(p.home_sections, vec!["recent", "resume", "listening", "on_air"]);
+        assert_eq!(p.home_sections, vec!["recent", "resume", "services", "listening", "on_air"]);
         // Tolta dall'utente dopo: resta tolta.
-        let q = UserPrefs::parse(r#"{"home_sections": ["resume"], "home_sections_version": 3}"#);
+        let q = UserPrefs::parse(r#"{"home_sections": ["resume"], "home_sections_version": 4}"#);
         assert_eq!(q.home_sections, vec!["resume"]);
         // Dalla versione 2: arriva solo "In onda ora".
         let q = UserPrefs::parse(r#"{"home_sections": ["resume", "recent"], "home_sections_version": 2}"#);
-        assert_eq!(q.home_sections, vec!["on_air", "resume", "recent"]);
+        assert_eq!(q.home_sections, vec!["on_air", "resume", "services", "recent"]);
         assert_eq!(p.audio_language, "it");
         assert!(p.autoplay_next);
+    }
+
+    #[test]
+    fn services_section_added_after_resume() {
+        let q = UserPrefs::parse(r#"{"home_sections": ["recent", "resume"], "home_sections_version": 3}"#);
+        assert_eq!(q.home_sections, vec!["recent", "resume", "services"]);
+        let q = UserPrefs::parse(r#"{"home_sections": ["recent"], "home_sections_version": 3}"#);
+        assert_eq!(q.home_sections, vec!["services", "recent"]);
+        let q = UserPrefs::parse(r#"{"home_sections": ["recent"], "home_sections_version": 4}"#);
+        assert_eq!(q.home_sections, vec!["recent"]);
     }
 }
