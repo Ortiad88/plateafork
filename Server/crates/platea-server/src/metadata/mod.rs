@@ -194,8 +194,22 @@ fn merge_translations(base: &mut [Candidate], other: &[Candidate], year: Option<
     }
 }
 
+/// Titolo da cercare: senza le parentesi finali con cui Sonarr/Radarr distinguono gli omonimi
+/// ("Anna (2022)", "Bad Guys (KR)", "Blackout (2021) (TH)"), che TMDB non conosce.
+pub fn query_title(title: &str) -> &str {
+    let mut t = title.trim_end();
+    while let Some(rest) = t.strip_suffix(')').and_then(|r| r.rfind('(').map(|i| r[..i].trim_end())) {
+        if rest.is_empty() {
+            break;
+        }
+        t = rest;
+    }
+    t
+}
+
 /// Cerca i candidati su TMDB per titolo e anno.
 pub async fn search(state: &Shared, kind: &str, title: &str, year: Option<i64>, language: &str, rejected: &HashSet<String>) -> anyhow::Result<Vec<Candidate>> {
+    let title = query_title(title);
     let s = state.settings.get();
     let key = s.metadata.tmdb_api_key.clone();
     let rps = s.metadata.tmdb_requests_per_second;
@@ -1045,6 +1059,12 @@ mod tests {
         assert_eq!(partial_queries("Now You See Me 2 I Maghi Del Crimine")[0], "Now You See Me 2 I Maghi Del");
         assert!(partial_queries("Now You See Me 2 I Maghi Del Crimine").contains(&"Del Crimine".to_string()));
         assert!(partial_queries("Due parole").is_empty());
+        // Anno e paese aggiunti da Sonarr per gli omonimi.
+        assert_eq!(query_title("Anna (2022)"), "Anna");
+        assert_eq!(query_title("Blackout (2021) (TH)"), "Blackout");
+        assert_eq!(query_title("The Office (US)"), "The Office");
+        assert_eq!(query_title("(500) Days of Summer"), "(500) Days of Summer");
+        assert_eq!(query_title("(2022)"), "(2022)");
         // Una parola sola e corta non basta come prefisso.
         assert!(title_match("Up", "Up in the Air") < 0.9);
     }
