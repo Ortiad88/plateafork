@@ -390,36 +390,66 @@ pub async fn refresh_epg(state: &Shared, s: &Source) -> anyhow::Result<usize> {
     let from = now - DAY;
     let to = now + s.epg_days.clamp(1, 14) * DAY;
     let keep: HashSet<String> = by_epg.keys().cloned().collect();
+    let keep_ids = keep.clone();
     let path = tmp.clone();
     let (xml_channels, programs) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> { xmltv::parse(xmltv::open(&path)?, &keep, from, to) }).await??;
     let _ = tokio::fs::remove_file(&tmp).await;
-    // Canali della guida senza corrispondenza per id: si prova per nome (liste M3U senza tvg-id).
-    let mut matched = by_epg.clone();
-    if matched.len() < channels.len() {
-        let by_name: HashMap<String, Vec<i64>> = channels.iter().fold(HashMap::new(), |mut m, (id, epg, name)| {
-            if epg.as_ref().is_none_or(|e| !by_epg.contains_key(e)) {
-                m.entry(platea_naming::normalize_title(name)).or_default().push(*id);
-            }
-            m
-        });
-        let mut extra: HashSet<String> = HashSet::new();
-        for xc in &xml_channels {
-            if let Some(ids) = xc.name.as_ref().and_then(|n| by_name.get(&platea_naming::normalize_title(n))) {
-                matched.entry(xc.id.clone()).or_default().extend(ids.iter().copied());
-                extra.insert(xc.id.clone());
-            }
-        }
-        // I programmi di questi canali non erano stati tenuti: seconda lettura solo se ce ne sono.
-        if !extra.is_empty() {
-            let tmp2 = state.boot.cache_dir.join("livetv").join(format!("epg-{}-b.xml", s.id));
-            fetch_file(state, &url, &key_headers(s), &tmp2).await?;
-            let p2 = tmp2.clone();
-            let (_, more) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> { xmltv::parse(xmltv::open(&p2)?, &extra, from, to) }).await??;
-            let _ = tokio::fs::remove_file(&tmp2).await;
-            return save_programs(state, s.id, &matched, programs.into_iter().chain(more).collect(), from, to).await;
-        }
+    let matched = match_guide(&channels, &xml_channels);
+    // Canali abbinati senza l'id esatto: i loro programmi non erano stati tenuti, seconda lettura solo se ce ne sono.
+    let extra: HashSet<String> = matched.keys().filter(|k| !keep_ids.contains(*k)).cloned().collect();
+    if !extra.is_empty() {
+        let tmp2 = state.boot.cache_dir.join("livetv").join(format!("epg-{}-b.xml", s.id));
+        fetch_file(state, &url, &key_headers(s), &tmp2).await?;
+        let p2 = tmp2.clone();
+        let (_, more) = tokio::task::spawn_blocking(move || -> anyhow::Result<_> { xmltv::parse(xmltv::open(&p2)?, &extra, from, to) }).await??;
+        let _ = tokio::fs::remove_file(&tmp2).await;
+        return save_programs(state, s.id, &matched, programs.into_iter().chain(more).collect(), from, to).await;
     }
     save_programs(state, s.id, &matched, programs, from, to).await
+}
+
+/// Abbina i canali della lista a quelli della guida: id esatto, poi id senza variante
+/// (iptv-org "Rai1.it@SD" → "Rai1.it"), poi nome ("Rai 1 (1080p) [Geo-blocked]" ↔ "Rai1").
+fn match_guide(channels: &[(i64, Option<String>, String)], xml: &[xmltv::XmlChannel]) -> HashMap<String, Vec<i64>> {
+    let xml_ids: HashSet<&str> = xml.iter().map(|c| c.id.as_str()).collect();
+    let mut by_key: HashMap<String, &str> = HashMap::new();
+    for c in xml {
+        if let Some(k) = c.name.as_deref().map(channel_name_key).filter(|k| !k.is_empty()) {
+            by_key.entry(k).or_insert(&c.id);
+        }
+    }
+    let mut out: HashMap<String, Vec<i64>> = HashMap::new();
+    for (id, epg, name) in channels {
+        let epg = epg.as_deref().filter(|e| !e.is_empty());
+        let hit = epg
+            .filter(|e| xml_ids.contains(e))
+            .or_else(|| epg.and_then(|e| e.split_once('@')).map(|(b, _)| b).filter(|b| xml_ids.contains(b)))
+            .or_else(|| by_key.get(&channel_name_key(name)).copied())
+            .or(epg); // ponytail: id assente dalla guida, tenuto com'era (nessun programma, nessun danno)
+        if let Some(h) = hit {
+            out.entry(h.to_string()).or_default().push(*id);
+        }
+    }
+    out
+}
+
+/// Chiave per confrontare i nomi: senza (…) e […], senza HD/SD/FHD/UHD/4K finali, senza spazi.
+fn channel_name_key(name: &str) -> String {
+    let mut clean = String::with_capacity(name.len());
+    let mut depth = 0u32;
+    for c in name.chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => clean.push(c),
+            _ => {}
+        }
+    }
+    let mut n = platea_naming::normalize_title(&clean);
+    while let Some(rest) = ["hd", "sd", "fhd", "uhd", "4k"].iter().find_map(|s| n.strip_suffix(s).and_then(|r| r.strip_suffix(' '))) {
+        n = rest.to_string();
+    }
+    n.replace(' ', "")
 }
 
 async fn save_programs(
@@ -577,5 +607,22 @@ mod tests {
     #[test]
     fn redacts_credentials() {
         assert_eq!(redact("http://u:p@host/xmltv.php?username=a&password=b"), "http://u@host/xmltv.php?…");
+    }
+
+    #[test]
+    fn matches_guide_by_variant_and_name() {
+        assert_eq!(channel_name_key("Rai 1 (1080p) [Geo-blocked]"), "rai1");
+        assert_eq!(channel_name_key("Canale 5 HD"), "canale5");
+        let xml = |id: &str, name: &str| xmltv::XmlChannel { id: id.into(), name: Some(name.into()), icon: None };
+        let guide = [xml("Rai1.it", "Rai1"), xml("Canale5.it", "Canale 5"), xml("La7.it", "LA7")];
+        let ch = |id, epg: Option<&str>, name: &str| (id, epg.map(String::from), name.to_string());
+        let m = match_guide(
+            &[ch(1, Some("Rai1.it@SD"), "Rai 1"), ch(2, Some("x.it"), "Canale 5 (720p)"), ch(3, Some("La7.it"), "LA7"), ch(4, None, "Ignoto")],
+            &guide,
+        );
+        assert_eq!(m["Rai1.it"], vec![1]);
+        assert_eq!(m["Canale5.it"], vec![2]);
+        assert_eq!(m["La7.it"], vec![3]);
+        assert_eq!(m.len(), 3);
     }
 }
