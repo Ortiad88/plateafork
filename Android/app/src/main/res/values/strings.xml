@@ -283,4 +283,20 @@
     <string name="update_downloading">Downloading… %1$d%%</string>
     <string name="update_permission">To update, allow Platea to install apps, then come back and press Update again.</string>
     <string name="update_failed">Update failed: %1$s</string>
+    <!-- Fork: servizi streaming -->
+    <string name="nav_streaming">Streaming</string>
+    <string name="streaming_subtitle">The movies and shows in your libraries, service by service</string>
+    <string name="streaming_credit">Availability in Italy: JustWatch via TMDB</string>
+    <string name="streaming_count">%1$d movies · %2$d shows</string>
+    <string name="streaming_your_services">Your services</string>
+    <string name="streaming_all">All</string>
+    <string name="streaming_movies">Movies</string>
+    <string name="streaming_shows">TV shows</string>
+    <string name="streaming_movies_on">Movies on %1$s</string>
+    <string name="streaming_shows_on">Shows on %1$s</string>
+    <string name="streaming_recent">Recently added</string>
+    <string name="streaming_see_all">See all</string>
+    <string name="streaming_on">On %1$s</string>
+    <string name="streaming_back">All services</string>
+    <string name="streaming_empty">No service has titles in your libraries.</string>
 </resources>

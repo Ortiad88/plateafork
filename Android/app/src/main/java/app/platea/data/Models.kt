@@ -498,3 +498,34 @@ data class LivePlay(
     val method: String = "",
     val chain: String = "",
 )
+
+// --- Fork: servizi streaming (`/api/v1/streaming`) ---
+
+@Serializable
+data class StreamingService(
+    val id: Long,
+    val name: String,
+    val color: String = "#334155",
+    @SerialName("color_dark") val colorDark: String = "#0f172a",
+    @SerialName("logo_url") val logoUrl: String? = null,
+)
+
+@Serializable
+data class StreamingTile(
+    val id: Long,
+    val name: String,
+    val color: String = "#334155",
+    @SerialName("color_dark") val colorDark: String = "#0f172a",
+    @SerialName("logo_url") val logoUrl: String? = null,
+    val movies: Int = 0,
+    val shows: Int = 0,
+    val posters: List<Item> = emptyList(),
+) {
+    val service get() = StreamingService(id, name, color, colorDark, logoUrl)
+}
+
+@Serializable
+data class StreamingList(@SerialName("show_home") val showHome: Boolean = true, val services: List<StreamingTile> = emptyList())
+
+@Serializable
+data class StreamingDetail(val service: StreamingService, val featured: List<Item> = emptyList())

@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Theaters
+import androidx.compose.material.icons.outlined.Theaters
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -118,6 +120,7 @@ class Nav(private val nav: NavHostController, private val context: Context) {
     fun studio(name: String) = nav.navigate("browse?studio=${Api.enc(name)}")
     fun about() = nav.navigate("about")
     fun tv() = nav.navigate("tv")
+    fun streaming(id: Long) = nav.navigate("streaming/$id")
     fun back() { nav.popBackStack() }
     fun tab(route: String) = nav.navigate(route) {
         popUpTo("home") { saveState = true }
@@ -191,6 +194,7 @@ private val TABS = listOf(
     Tab("home", R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
     Tab("search", R.string.nav_search, Icons.Filled.Search, Icons.Outlined.Search),
     Tab("libraries", R.string.nav_libraries, Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary),
+    Tab("streaming", R.string.nav_streaming, Icons.Filled.Theaters, Icons.Outlined.Theaters),
     Tab("playlists", R.string.nav_playlists, Icons.AutoMirrored.Filled.PlaylistPlay, Icons.AutoMirrored.Outlined.PlaylistPlay),
     Tab("account", R.string.nav_account, Icons.Filled.Person, Icons.Outlined.Person),
 )
@@ -315,6 +319,7 @@ private fun DesktopRail(current: String, onSelect: (String) -> Unit, content: @C
             ) {
                 RailEntry(Icons.Outlined.Home, stringResource(R.string.nav_home), current == "home", open) { onSelect("home") }
                 RailEntry(Icons.Outlined.Search, stringResource(R.string.nav_search), current == "search", open) { onSelect("search") }
+                RailEntry(Icons.Outlined.Theaters, stringResource(R.string.nav_streaming), current == "streaming", open) { onSelect("streaming") }
                 RailEntry(Icons.AutoMirrored.Outlined.PlaylistPlay, stringResource(R.string.nav_playlists), current == "playlists", open) { onSelect("playlists") }
                 if (libs.isNotEmpty()) {
                     // `.rail__heading`: da chiuso una linea sottile, da aperto la scritta LIBRERIE.
@@ -389,6 +394,8 @@ private fun Routes(navController: NavHostController, start: String, modifier: Mo
         composable("libraries") { LibrariesScreen() }
         composable("tv") { app.platea.ui.screens.LiveTvScreen() }
         composable("playlists") { PlaylistsScreen() }
+        composable("streaming") { app.platea.ui.screens.StreamingScreen() }
+        composable("streaming/{id}") { app.platea.ui.screens.StreamingServiceScreen(it.arguments?.getString("id")?.toLongOrNull() ?: 0) }
         composable("account") { AccountScreen() }
         composable("about") { AboutScreen() }
         composable("library/{id}") { LibraryScreen(it.arguments?.getString("id") ?: "") }

@@ -134,7 +134,7 @@ fun HomeScreen() {
             listOf(R.string.home_top_rated to if (best.size >= 5) best else emptyList())
         }).filter { it.second.isNotEmpty() }
         // Le classifiche seguono "Continua a guardare" (o aprono la pagina se l'utente ha tolto quella sezione).
-        val shown = if ("resume" in order) order.flatMap { if (it == "resume") listOf("resume", "top") else listOf(it) } else listOf("top") + order
+        val shown = homeOrder(order)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
             if (featured.isNotEmpty()) {
                 item("hero") { HeroCarousel(featured) }
@@ -159,6 +159,8 @@ fun HomeScreen() {
                             TopRow(items) { nav.item(it.id) }
                         }
                     }
+                    // Fork: fila dei servizi streaming.
+                    "services" -> item("services") { ServicesRow() }
                     "next_up" -> if (data.nextUp.isNotEmpty()) {
                         item("next_up") {
                             SectionHeader(stringResource(R.string.home_next_up))
@@ -176,6 +178,17 @@ fun HomeScreen() {
             }
         }
     }
+}
+
+/**
+ * Sezioni in ordine con "top" (Di tendenza) dopo "Continua a guardare", o dopo la fila dei servizi se la segue
+ * (`homeOrder` di WebApp/src/lib/homeOrder.ts).
+ */
+fun homeOrder(order: List<String>): List<String> {
+    val r = order.indexOf("resume")
+    val s = order.indexOf("services")
+    val after = if (s >= 0 && s == r + 1) s else r
+    return if (after >= 0) order.take(after + 1) + "top" + order.drop(after + 1) else listOf("top") + order
 }
 
 /**
@@ -292,7 +305,7 @@ private fun TopRow(items: List<Item>, onClick: (Item) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HeroCarousel(items: List<Pair<Item, Boolean>>) {
+internal fun HeroCarousel(items: List<Pair<Item, Boolean>>, bar: Boolean = true, focus: Boolean = true) {
     val tv = LocalIsTv.current
     val wide = LocalWidthDp.current >= 600
     val screenH = LocalConfiguration.current.screenHeightDp
@@ -300,12 +313,12 @@ private fun HeroCarousel(items: List<Pair<Item, Boolean>>) {
     val height = when {
         tv -> 440.dp
         wide -> (screenH * 0.62f).dp.coerceIn(420.dp, 620.dp)
-        else -> (screenH * 0.5f).dp.coerceIn(360.dp, 460.dp) + 104.dp
+        else -> (screenH * 0.5f).dp.coerceIn(360.dp, 460.dp) + if (bar) 104.dp else 0.dp
     }
-    val phone = phone()
+    val phone = phone() && bar
     Box(Modifier.fillMaxWidth()) {
         if (items.size == 1) {
-            Hero(items[0].first, items[0].second, Modifier.fillMaxWidth().height(height), dots = {})
+            Hero(items[0].first, items[0].second, Modifier.fillMaxWidth().height(height), focus, dots = {})
         } else {
             val pager = rememberPagerState { items.size }
             // Avanza da solo, ma mai mentre la si sta scorrendo a mano.
@@ -328,7 +341,7 @@ private fun HeroCarousel(items: List<Pair<Item, Boolean>>) {
             }
             val noDots: @Composable () -> Unit = {}
             HorizontalPager(pager, Modifier.fillMaxWidth().height(height), key = { items[it].first.id }) { page ->
-                Hero(items[page].first, items[page].second, Modifier.fillMaxSize(), dots = if (phone) dots else noDots)
+                Hero(items[page].first, items[page].second, Modifier.fillMaxSize(), focus, dots = if (phone) dots else noDots)
             }
             if (!phone) Box(Modifier.align(Alignment.BottomEnd).padding(end = pagePadding(), bottom = 22.dp)) { dots() }
         }
@@ -346,7 +359,7 @@ private fun HeroCarousel(items: List<Pair<Item, Boolean>>) {
 }
 
 @Composable
-private fun Hero(item: Item, resume: Boolean, modifier: Modifier, dots: @Composable () -> Unit) {
+private fun Hero(item: Item, resume: Boolean, modifier: Modifier, focus: Boolean, dots: @Composable () -> Unit) {
     val nav = LocalNav.current
     val tv = LocalIsTv.current
     val wide = LocalWidthDp.current >= 600
@@ -372,7 +385,7 @@ private fun Hero(item: Item, resume: Boolean, modifier: Modifier, dots: @Composa
     val saved = detail?.userData?.favorite ?: false
     var saving by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (tv) runCatching { playFocus.requestFocus() } }
+    LaunchedEffect(Unit) { if (tv && focus) runCatching { playFocus.requestFocus() } }
     val bg = tokens.bg
 
     Box(modifier.clipToBounds()) {

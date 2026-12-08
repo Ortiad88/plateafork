@@ -281,7 +281,7 @@ fun AccountScreen() {
             }
 
             Section(stringResource(R.string.prefs_home)) {
-                val all = listOf("resume" to R.string.home_resume, "next_up" to R.string.home_next_up, "recent" to R.string.home_recent)
+                val all = listOf("resume" to R.string.home_resume, "services" to R.string.streaming_your_services, "next_up" to R.string.home_next_up, "recent" to R.string.home_recent)
                 Column {
                     all.forEach { (key, label) ->
                         SwitchRow(stringResource(label), checked = key in prefs.homeSections) { on ->
