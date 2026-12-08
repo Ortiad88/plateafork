@@ -60,6 +60,12 @@ pub enum JobKind {
         #[serde(default)]
         epg: bool,
     },
+    /// Servizi streaming: disponibilità di tutti i film e le serie (senza cache).
+    StreamingRefresh,
+    /// Servizi streaming: disponibilità di un film o di una serie (cache di un giorno).
+    StreamingTitle {
+        item_id: i64,
+    },
 }
 
 impl JobKind {
@@ -74,6 +80,8 @@ impl JobKind {
             JobKind::GenerateTrickplay { .. } => "generate_trickplay",
             JobKind::CleanupMissing => "cleanup_missing",
             JobKind::RefreshTvSource { .. } => "refresh_tv_source",
+            JobKind::StreamingRefresh => "streaming_refresh",
+            JobKind::StreamingTitle { .. } => "streaming_title",
         }
     }
 
@@ -88,6 +96,8 @@ impl JobKind {
             JobKind::GenerateTrickplay { file_id } => format!("tp:{file_id}"),
             JobKind::CleanupMissing => "cleanup".into(),
             JobKind::RefreshTvSource { source_id, epg } => format!("tv:{source_id}:{epg}"),
+            JobKind::StreamingRefresh => "streaming".into(),
+            JobKind::StreamingTitle { item_id } => format!("streaming:{item_id}"),
         })
     }
 
@@ -101,6 +111,8 @@ impl JobKind {
             JobKind::GenerateTrickplay { .. } => "trickplay",
             JobKind::CleanupMissing => "maintenance",
             JobKind::RefreshTvSource { .. } => "livetv",
+            JobKind::StreamingRefresh => "streaming",
+            JobKind::StreamingTitle { .. } => "metadata",
         }
     }
 }
@@ -128,6 +140,8 @@ impl JobQueue {
         // Le miniature decodificano tutto il video: una alla volta.
         lanes.insert("trickplay", Arc::new(Semaphore::new(1)));
         lanes.insert("livetv", Arc::new(Semaphore::new(2)));
+        // L'aggiornamento completo dei servizi streaming dura a lungo: corsia propria, uno alla volta.
+        lanes.insert("streaming", Arc::new(Semaphore::new(1)));
         JobQueue {
             notify: Arc::new(Notify::new()),
             lanes: Arc::new(lanes),
@@ -282,12 +296,13 @@ pub async fn run_dispatcher(state: Shared) {
 /// Tipi di lavoro di ogni corsia, nell'ordine in cui si servono.
 const LANES: &[(&str, &[&str])] = &[
     ("scan", &["scan_library"]),
-    ("metadata", &["match_item", "refresh_metadata"]),
+    ("metadata", &["match_item", "refresh_metadata", "streaming_title"]),
     ("images", &["download_image"]),
     ("probe", &["probe_file", "extract_keyframes"]),
     ("maintenance", &["cleanup_missing"]),
     ("trickplay", &["generate_trickplay"]),
     ("livetv", &["refresh_tv_source"]),
+    ("streaming", &["streaming_refresh"]),
 ];
 
 /// Lavori pronti, presi corsia per corsia (e libreria per libreria per le analisi): migliaia di
@@ -523,6 +538,8 @@ async fn execute(state: &Shared, job: JobKind) -> anyhow::Result<()> {
         JobKind::GenerateTrickplay { file_id } => crate::trickplay::generate_job(state, file_id).await,
         JobKind::CleanupMissing => crate::scanner::cleanup_missing(state).await,
         JobKind::RefreshTvSource { source_id, epg } => crate::livetv::refresh_source(state, source_id, epg).await,
+        JobKind::StreamingRefresh => crate::streaming::refresh_all(state).await,
+        JobKind::StreamingTitle { item_id } => crate::streaming::refresh_title(state, item_id, crate::streaming::DAY_MS).await.map(|_| ()),
     }
 }
 
@@ -615,6 +632,8 @@ mod tests {
             JobKind::DownloadImage { image_id: 1 },
             JobKind::CleanupMissing,
             JobKind::RefreshTvSource { source_id: 1, epg: true },
+            JobKind::StreamingRefresh,
+            JobKind::StreamingTitle { item_id: 1 },
         ];
         let q = JobQueue::new();
         for j in all {

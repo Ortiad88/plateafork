@@ -119,6 +119,7 @@ pub async fn tick(state: &Shared, minute_of_day: i64, minutes_since_start: u64) 
     if minutes_since_start % 60 == 30 || minutes_since_start == 1 {
         hourly(state).await;
     }
+    crate::streaming::tick(state, crate::util::local_now().0, minute_of_day).await;
     let hour = state.settings.get().general.maintenance_hour as i64;
     if minute_of_day == hour * 60 + 15 {
         let done_today = last(state).await.is_some_and(|r| now_ms() - r.at < 20 * 3_600_000);

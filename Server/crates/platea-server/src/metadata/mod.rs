@@ -709,6 +709,10 @@ pub async fn apply_tmdb(state: &Shared, item_id: i64, tmdb_id: i64, score: f64, 
         // Gli NFO degli episodi, scelti dall'utente, vincono sui testi di TMDB.
         nfo::apply_episodes(state, item_id).await?;
     }
+    if matches!(item.kind.as_str(), "movie" | "series") {
+        // Servizi streaming: le disponibilità del titolo appena associato, senza aspettare l'aggiornamento settimanale.
+        jobs::enqueue(state, JobKind::StreamingTitle { item_id }, priority::METADATA, Some(item.library_id)).await?;
+    }
     state.events.publish("item.updated", serde_json::json!({ "item_id": state.ids.encode(item_id) }));
     Ok(())
 }
