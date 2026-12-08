@@ -35,6 +35,7 @@ mod sessions;
 mod settings;
 mod state;
 mod stream;
+mod streaming;
 mod strm;
 mod sysinfo;
 mod transcode;
