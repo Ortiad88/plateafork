@@ -13,13 +13,15 @@ import { useSession } from "../session";
 import { useT } from "../i18n";
 import { OnAir } from "./OnAir";
 import { useLiveStatus } from "./LiveTV";
+import { ServicesRow } from "./Streaming";
+import { homeOrder } from "../lib/homeOrder";
 
 export default function Home() {
   const t = useT();
   const { me } = useSession();
   const query = useQuery({ queryKey: ["home"], queryFn: () => api<HomeData>("/api/v1/home") });
   const { data } = query;
-  const order = me?.preferences?.home_sections ?? ["resume", "listening", "on_air", "next_up", "recent"];
+  const order = me?.preferences?.home_sections ?? ["resume", "services", "listening", "on_air", "next_up", "recent"];
   const resume = order.includes("resume") ? data?.resume ?? [] : [];
   const nextUp = data?.next_up ?? [];
   const recent = data?.recent.filter((r) => r.items.length > 0) ?? [];
@@ -31,7 +33,8 @@ export default function Home() {
   const trendMovies = trending?.movies.slice(0, 10) ?? [];
   const trendShows = trending?.shows.slice(0, 10) ?? [];
   // "Novità più votate" segue "Continua a guardare" (o apre la pagina se l'utente ha tolto quella sezione).
-  const shown = order.includes("resume") ? order.flatMap((s) => (s === "resume" ? ["resume", "top"] : [s])) : ["top", ...order];
+  // La fila dei servizi, se segue "Continua a guardare", resta prima di "Di tendenza".
+  const shown = homeOrder(order);
   const sections: Record<string, ReactNode> = {
     listening: (data?.listening?.length ?? 0) > 0 && (
       <section className="section" key="listening">
@@ -40,6 +43,7 @@ export default function Home() {
       </section>
     ),
     on_air: <OnAir key="on_air" />,
+    services: <ServicesRow key="services" />,
     // Classifiche numerate: di tendenza su TMDB (film e serie); senza TMDB, le novità con il voto più alto.
     top: (trendMovies.length + trendShows.length > 0
       ? [["home.trendingMovies", trendMovies], ["home.trendingShows", trendShows]] as const

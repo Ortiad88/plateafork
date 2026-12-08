@@ -30,6 +30,9 @@ const Person = lazy(() => import("./pages/Person"));
 const Browse = lazy(() => import("./pages/Browse"));
 const Player = lazy(() => import("./pages/Player"));
 const LiveTV = lazy(() => import("./pages/LiveTV"));
+const Streaming = lazy(() => import("./pages/Streaming"));
+const StreamingService = lazy(() => import("./pages/Streaming").then((m) => ({ default: m.StreamingService })));
+const AdminStreaming = lazy(() => import("./pages/admin/Streaming"));
 const LivePlayer = lazy(() => import("./pages/LivePlayer"));
 const AdminLiveTV = lazy(() => import("./pages/admin/LiveTV"));
 const AdminOverview = lazy(() => import("./pages/admin/Overview"));
@@ -78,6 +81,8 @@ function Routed() {
           <Route path="person/:id" element={<Person />} />
           <Route path="browse" element={<Browse />} />
           <Route path="tv" element={<LiveTV />} />
+          <Route path="streaming" element={<Streaming />} />
+          <Route path="streaming/:id" element={<StreamingService />} />
           <Route path="playlist/:id" element={<PlaylistPage />} />
           <Route path="item/:id" element={<ItemPage />} />
           <Route path="account" element={<Account />} />
@@ -92,6 +97,7 @@ function Routed() {
           <Route path="admin/transcode" element={<Guard admin><AdminTranscode /></Guard>} />
           <Route path="admin/nodes" element={<Guard admin><AdminNodes /></Guard>} />
           <Route path="admin/livetv" element={<Guard admin><AdminLiveTV /></Guard>} />
+          <Route path="admin/streaming" element={<Guard admin><AdminStreaming /></Guard>} />
           <Route path="admin/settings/:group?" element={<Guard admin><AdminSettings /></Guard>} />
           <Route path="admin/activity" element={<Guard admin><AdminActivity /></Guard>} />
           <Route path="admin/system" element={<Guard admin><AdminSystem /></Guard>} />

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, ListVideo, Film, Tv, BookOpen, ArrowLeft, ArrowUp, ChevronDown, Network, Radio } from "lucide-react";
+import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, ListVideo, Film, Tv, BookOpen, ArrowLeft, ArrowUp, ChevronDown, Network, Radio, Clapperboard } from "lucide-react";
 import { Logo, useServerName } from "./Logo";
 import { api, mediaUrl } from "../api/client";
 import type { Library, Page } from "../api/types";
@@ -34,6 +34,7 @@ const ADMIN_LINKS = [
   { to: "/admin/transcode", icon: Cpu, label: "admin.transcode.title" },
   { to: "/admin/nodes", icon: Network, label: "admin.nodes.title" },
   { to: "/admin/livetv", icon: Radio, label: "admin.livetv.title" },
+  { to: "/admin/streaming", icon: Clapperboard, label: "admin.streaming.title" },
   { to: "/admin/settings", icon: Settings, label: "admin.settings.title" },
   { to: "/admin/activity", icon: ScrollText, label: "admin.activity.title" },
   { to: "/admin/logs", icon: Terminal, label: "admin.logs.title" },
@@ -152,6 +153,7 @@ export function Layout() {
             <nav className="rail__nav" aria-label={t("nav.main")}>
               <NavLink to="/search" className={link} {...tip(t("nav.search"))}><Search />{label(t("nav.search"))}</NavLink>
               {tv?.enabled && <NavLink to="/tv" className={link} {...tip(t("nav.tv"))}><Radio />{label(t("nav.tv"))}</NavLink>}
+              <NavLink to="/streaming" className={link} {...tip(t("nav.streaming"))}><Clapperboard />{label(t("nav.streaming"))}</NavLink>
               <NavLink to="/playlists" className={link} {...tip(t("nav.playlists"))}><ListVideo />{label(t("nav.playlists"))}</NavLink>
             </nav>
             {!!libs?.length && (
@@ -202,6 +204,7 @@ export function Layout() {
           <NavLink to="/" end><Home />{t("nav.home")}</NavLink>
           <NavLink to="/search"><Search />{t("nav.search")}</NavLink>
           <NavLink to="/libraries"><LibraryIcon />{t("nav.libraries")}</NavLink>
+          <NavLink to="/streaming"><Clapperboard />{t("nav.streaming")}</NavLink>
           <NavLink to="/playlists"><ListVideo />{t("nav.playlists")}</NavLink>
         </nav>
       </div>

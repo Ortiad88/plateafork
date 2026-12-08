@@ -1,0 +1,44 @@
+/* Servizi streaming: i colori del servizio (--svc, --svc-dark) solo su riquadri e chip. */
+.svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--space-4); }
+.svc-tile {
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; min-height: 128px; padding: 18px;
+  border-radius: 18px; overflow: hidden; color: #fff; text-decoration: none; border: 1px solid #ffffff1f;
+  background: linear-gradient(135deg, var(--svc, var(--surface-2)), var(--svc-dark, var(--surface-1)) 75%);
+  transition: transform .15s, box-shadow .15s, border-color .15s;
+}
+.svc-tile:hover, .svc-tile:focus-visible { transform: translateY(-3px); box-shadow: 0 10px 30px #0008; border-color: #ffffff55; }
+.svc-tile.skeleton { background: var(--surface-2); }
+.svc-tile__top { display: flex; align-items: center; gap: 12px; position: relative; z-index: 1; }
+.svc-tile__logo { width: 46px; height: 46px; border-radius: 12px; box-shadow: 0 4px 14px #0007; object-fit: cover; flex: none; }
+.svc-logo--text { display: grid; place-items: center; background: #0006; font-weight: 800; font-size: 20px; }
+.svc-tile__name { font-weight: 800; font-size: 18px; }
+.svc-tile__count { position: relative; z-index: 1; margin-top: 14px; font-size: 13px; color: #ffffffcc; }
+.svc-tile__fan { position: absolute; right: -8px; bottom: -14px; display: flex; opacity: .5; }
+.svc-tile__fan span { width: 46px; height: 69px; margin-left: -16px; border-radius: 7px; background: center / cover; transform: rotate(8deg); box-shadow: -4px 4px 10px #0007; }
+/* Fila della Home: riquadri piccoli con logo e nome. */
+.svc-strip .svc-tile--small { flex: none; width: 170px; min-height: 96px; padding: 14px; align-items: center; justify-content: center; }
+.svc-tile--small .svc-tile__logo { width: 54px; height: 54px; }
+.svc-tile--small .svc-tile__name { font-size: 14px; margin-top: 8px; text-align: center; }
+.svc-back { display: inline-flex; gap: 8px; align-items: center; margin-bottom: var(--space-3); color: var(--ink-subtle); text-decoration: none; font-size: 14px; }
+.svc-back svg { width: 18px; height: 18px; }
+.svc-hero { position: relative; }
+.svc-chip {
+  position: absolute; left: 24px; top: 22px; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 6px 12px 6px 6px;
+  border-radius: 999px; background: #000000a0; border: 1px solid #ffffff26; backdrop-filter: blur(8px); font-size: 14px; color: #fff;
+}
+.svc-chip__logo { width: 30px; height: 30px; border-radius: 8px; object-fit: cover; }
+.svc-title { display: flex; align-items: center; gap: 12px; }
+.svc-tabs { display: flex; gap: 8px; margin: var(--space-5) 0 var(--space-2); flex-wrap: wrap; }
+.svc-tabs button {
+  padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-1); color: var(--ink);
+  font: 500 15px/20px var(--font-sans); cursor: pointer; min-height: 40px;
+}
+.svc-tabs button.on { background: var(--selected, var(--surface-3)); border-color: color-mix(in srgb, var(--blue-text) 40%, transparent); }
+.svc-credit { margin-top: var(--space-6); color: var(--ink-subtle); font-size: 12px; }
+@media (max-width: 600px) {
+  .svc-grid { grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+  .svc-tile { min-height: 110px; padding: 14px; }
+  .svc-tile__logo { width: 38px; height: 38px; }
+  .svc-tile__name { font-size: 15px; }
+  .svc-chip { left: 12px; top: 12px; font-size: 13px; }
+}

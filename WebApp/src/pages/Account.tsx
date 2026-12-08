@@ -68,7 +68,7 @@ export default function Account() {
     [list[i], list[i + d]] = [list[i + d], list[i]];
     update({ home_sections: list });
   };
-  const allSections = ["resume", "listening", "on_air", "next_up", "recent"];
+  const allSections = ["resume", "services", "listening", "on_air", "next_up", "recent"];
   const seconds = (list: number[], zero?: string) => list.map((s) => ({ value: String(s), label: s === 0 && zero ? zero : t("account.seconds", { s }) }));
 
   return (

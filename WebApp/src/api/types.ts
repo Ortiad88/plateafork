@@ -149,3 +149,20 @@ export interface LibraryStats {
   breakdowns: Partial<Record<"resolution" | "video_codec" | "hdr" | "container" | "audio_codec" | "channels" | "bitrate" | "decade" | "growth" | "match" | "genre" | "rating" | "audio_language" | "subtitle_language", LibraryStatsRow[]>>;
   heaviest: LibraryStatsHeavy[];
 }
+
+/** Servizi streaming (`/api/v1/streaming`). */
+export interface StreamingService { id: number; name: string; color: string; color_dark: string; logo_url: string | null }
+export interface StreamingTile extends StreamingService { movies: number; shows: number; posters: Item[] }
+export interface StreamingList { credit: string; show_home: boolean; services: StreamingTile[] }
+export interface StreamingDetail { service: StreamingService; featured: Item[]; credit: string }
+export interface StreamingAdminService extends StreamingService {
+  enabled: boolean; custom_logo: boolean; movies: number; shows: number;
+  providers: { id: number; name: string; logo_url: string | null }[];
+}
+export interface StreamingAdmin {
+  services: StreamingAdminService[];
+  found: { provider_id: number; name: string; logo_url: string | null; titles: number }[];
+  status: { started_at: number | null; finished_at: number | null; checked: number; errors: number; without_tmdb: number };
+  tmdb_key: boolean;
+  credit: string;
+}
