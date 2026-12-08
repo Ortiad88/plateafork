@@ -16,6 +16,7 @@
 .svc-tile__fan { position: absolute; right: -8px; bottom: -14px; display: flex; opacity: .5; }
 .svc-tile__fan span { width: 46px; height: 69px; margin-left: -16px; border-radius: 7px; background: center / cover; transform: rotate(8deg); box-shadow: -4px 4px 10px #0007; }
 /* Fila della Home: riquadri piccoli con logo e nome. */
+.home .poster-row.svc-strip { grid-auto-columns: 170px; }
 .svc-strip .svc-tile--small { flex: none; width: 170px; min-height: 96px; padding: 14px; align-items: center; justify-content: center; }
 .svc-tile--small .svc-tile__logo { width: 54px; height: 54px; }
 .svc-tile--small .svc-tile__name { font-size: 14px; margin-top: 8px; text-align: center; }
@@ -28,7 +29,7 @@
 }
 .svc-chip__logo { width: 30px; height: 30px; border-radius: 8px; object-fit: cover; }
 .svc-title { display: flex; align-items: center; gap: 12px; }
-.svc-tabs { display: flex; gap: 8px; margin: var(--space-5) 0 var(--space-2); flex-wrap: wrap; }
+.svc-tabs { position: relative; z-index: 2; display: flex; gap: 8px; margin: var(--space-5) 0 var(--space-2); flex-wrap: wrap; }
 .svc-tabs button {
   padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-1); color: var(--ink);
   font: 500 15px/20px var(--font-sans); cursor: pointer; min-height: 40px;
@@ -36,6 +37,8 @@
 .svc-tabs button.on { background: var(--selected, var(--surface-3)); border-color: color-mix(in srgb, var(--blue-text) 40%, transparent); }
 .svc-credit { margin-top: var(--space-6); color: var(--ink-subtle); font-size: 12px; }
 @media (max-width: 600px) {
+  .home .poster-row.svc-strip { grid-auto-columns: 130px; }
+  .svc-strip .svc-tile--small { width: 130px; min-height: 84px; }
   .svc-grid { grid-template-columns: 1fr 1fr; gap: var(--space-3); }
   .svc-tile { min-height: 110px; padding: 14px; }
   .svc-tile__logo { width: 38px; height: 38px; }

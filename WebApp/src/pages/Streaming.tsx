@@ -111,7 +111,7 @@ export function StreamingService() {
   const s = data?.service;
   const browse = (kind?: string) => `/browse?service=${id}${kind ? `&kind=${kind}` : ""}`;
   return (
-    <div className="streaming">
+    <div className="home streaming">
       <Link to="/streaming" className="svc-back"><ArrowLeft />{t("streaming.back")}</Link>
       {s && data.featured.length > 0 && (
         <div className="svc-hero" style={tint(s)}>

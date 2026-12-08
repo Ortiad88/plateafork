@@ -55,7 +55,7 @@ export default function AdminStreaming() {
               <ServiceLogo s={s} />
               <div>
                 <div className="t-label">{s.name}</div>
-                <div className="t-small subtle">{t("admin.streaming.counts", { movies: num(s.movies), shows: num(s.shows) })} · TMDB {s.providers.map((p) => p.id).join(", ") || "—"}</div>
+                <div className="t-small subtle">{t("admin.streaming.counts", { movies: num(s.movies), shows: num(s.shows) })} · TMDB {s.providers.length > 4 ? `${s.providers.slice(0, 3).map((p) => p.id).join(", ")} +${s.providers.length - 3}` : s.providers.map((p) => p.id).join(", ") || "—"}</div>
               </div>
             </div>
             <div className="row" style={{ gap: 4 }}>
@@ -136,7 +136,7 @@ function EditService({ s, onClose, onChanged }: { s: StreamingAdminService; onCl
         await api(`/api/v1/admin/streaming/services/${s.id}`, { method: "PATCH", body: { name, color, color_dark: dark } });
         toast(t("admin.streaming.saved"));
         onClose();
-      })}>{t("admin.streaming.close")}</button>
+      })}>{t("common.save")}</button>
     </>}>
       <div className="stack">
         <TextField label={t("admin.streaming.name")} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
