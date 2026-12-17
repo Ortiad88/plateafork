@@ -33,6 +33,7 @@ const LiveTV = lazy(() => import("./pages/LiveTV"));
 const Streaming = lazy(() => import("./pages/Streaming"));
 const StreamingService = lazy(() => import("./pages/Streaming").then((m) => ({ default: m.StreamingService })));
 const AdminStreaming = lazy(() => import("./pages/admin/Streaming"));
+const AdminSeriesMerge = lazy(() => import("./pages/admin/SeriesMerge"));
 const LivePlayer = lazy(() => import("./pages/LivePlayer"));
 const AdminLiveTV = lazy(() => import("./pages/admin/LiveTV"));
 const AdminOverview = lazy(() => import("./pages/admin/Overview"));
@@ -98,6 +99,7 @@ function Routed() {
           <Route path="admin/nodes" element={<Guard admin><AdminNodes /></Guard>} />
           <Route path="admin/livetv" element={<Guard admin><AdminLiveTV /></Guard>} />
           <Route path="admin/streaming" element={<Guard admin><AdminStreaming /></Guard>} />
+          <Route path="admin/series-merge" element={<Guard admin><AdminSeriesMerge /></Guard>} />
           <Route path="admin/settings/:group?" element={<Guard admin><AdminSettings /></Guard>} />
           <Route path="admin/activity" element={<Guard admin><AdminActivity /></Guard>} />
           <Route path="admin/system" element={<Guard admin><AdminSystem /></Guard>} />

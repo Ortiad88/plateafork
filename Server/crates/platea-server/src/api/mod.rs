@@ -181,6 +181,7 @@ pub fn router(state: Shared) -> Router {
     let api = libraries::routes(api);
     let api = items::routes(api);
     let api = crate::streaming::routes(api);
+    let api = crate::merge::routes(api);
     let api = playback::routes(api);
     let api = playlists::routes(api);
     let api = quickconnect::routes(api);

@@ -283,6 +283,8 @@ struct ItemIndex {
     episodes: HashMap<(i64, i64), i64>,
     /// Audiolibri per chiave (`ab:<cartella>` o `ab:<cartella>/<libro>`).
     books: HashMap<String, i64>,
+    /// Fork, unione delle serie: serie di un'altra libreria a cui è agganciata una cartella di questa (id → libreria).
+    foreign: HashMap<i64, i64>,
 }
 
 pub async fn scan_library(state: &Shared, library_id: i64, subpath: Option<String>) -> anyhow::Result<()> {
@@ -435,6 +437,10 @@ pub async fn scan_library(state: &Shared, library_id: i64, subpath: Option<Strin
         .execute(&state.db.write)
         .await?;
     tracing::info!(library = %lib_name, status, %message, "scansione completata");
+    // Fork: serie nuove nella stessa cartella di un'altra già nota con un altro nome → unione.
+    if kind == "shows" {
+        crate::merge::sweep_logged(state).await;
+    }
     state
         .events
         .publish("library.updated", serde_json::json!({ "library_id": state.ids.encode(library_id), "stats": total, "status": status, "message": message }));
@@ -477,6 +483,36 @@ async fn load_index(state: &Shared, library_id: i64) -> anyhow::Result<ItemIndex
                 }
             }
             _ => {}
+        }
+    }
+    // Fork: cartelle agganciate a un'altra serie (unione delle serie divise). La chiave della cartella porta lì,
+    // anche se la serie sta in un'altra libreria: in quel caso servono anche le sue stagioni ed episodi.
+    let aliases: Vec<(String, i64, i64)> =
+        sqlx::query_as("SELECT a.match_key, a.series_id, i.library_id FROM series_aliases a JOIN items i ON i.id = a.series_id WHERE a.library_id = ?")
+            .bind(library_id)
+            .fetch_all(&state.db.read)
+            .await?;
+    for (key, sid, lib) in aliases {
+        idx.series.insert(key, sid);
+        if lib != library_id {
+            idx.foreign.insert(sid, lib);
+        }
+    }
+    if !idx.foreign.is_empty() {
+        let ids = idx.foreign.keys().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+        let children: Vec<DbItem> = sqlx::query_as(&format!(
+            "SELECT id, kind, parent_id, index_number, match_key FROM items WHERE series_id IN ({ids}) AND kind IN ('season','episode')"
+        ))
+        .fetch_all(&state.db.read)
+        .await?;
+        for it in children {
+            if let (Some(p), Some(n)) = (it.parent_id, it.index_number) {
+                if it.kind == "season" {
+                    idx.seasons.insert((p, n), it.id);
+                } else {
+                    idx.episodes.insert((p, n), it.id);
+                }
+            }
         }
     }
     Ok(idx)
@@ -996,6 +1032,8 @@ async fn identify(
     } else {
         (e.season.unwrap_or(1) as i64, *e.episodes.first().unwrap_or(&0) as i64)
     };
+    // Fork: serie agganciata da un'altra libreria: stagioni ed episodi nuovi vanno nella libreria della serie.
+    let library_id = idx.foreign.get(&series_id).copied().unwrap_or(library_id);
     let season_id = match idx.seasons.get(&(series_id, season_no)) {
         Some(id) => *id,
         None => {

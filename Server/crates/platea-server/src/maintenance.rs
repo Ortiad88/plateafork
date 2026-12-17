@@ -119,6 +119,10 @@ pub async fn tick(state: &Shared, minute_of_day: i64, minutes_since_start: u64) 
     if minutes_since_start % 60 == 30 || minutes_since_start == 1 {
         hourly(state).await;
     }
+    // Fork: unione delle serie divise, ogni ora (le serie abbinate dopo la scansione).
+    if minutes_since_start % 60 == 40 {
+        crate::merge::sweep_logged(state).await;
+    }
     crate::streaming::tick(state, crate::util::local_now().0, minute_of_day).await;
     let hour = state.settings.get().general.maintenance_hour as i64;
     if minute_of_day == hour * 60 + 15 {

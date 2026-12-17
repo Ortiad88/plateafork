@@ -603,6 +603,17 @@ pub async fn apply_tmdb(state: &Shared, item_id: i64, tmdb_id: i64, score: f64, 
             .execute(&mut *tx)
             .await?;
     }
+    // Fork: paese, lingua originale e animazione (genere TMDB 16) per scegliere la libreria nelle unioni di serie.
+    if !movie {
+        let (country, language, animation) = crate::merge::origin_of(&d);
+        sqlx::query("UPDATE items SET origin_country = ?, original_language = ?, animation = ? WHERE id = ?")
+            .bind(country)
+            .bind(language)
+            .bind(animation)
+            .bind(item_id)
+            .execute(&mut *tx)
+            .await?;
+    }
 
     // Generi
     if !locked(&lf, "genres") {

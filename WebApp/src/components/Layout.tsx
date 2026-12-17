@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, ListVideo, Film, Tv, BookOpen, ArrowLeft, ArrowUp, ChevronDown, Network, Radio, Clapperboard } from "lucide-react";
+import { Home, Search, LayoutDashboard, FolderOpen, Users, ListChecks, SearchCheck, Cpu, Settings, ScrollText, Server, Terminal, Info, LogOut, Library as LibraryIcon, ListVideo, Film, Tv, BookOpen, ArrowLeft, ArrowUp, ChevronDown, Network, Radio, Clapperboard, Combine } from "lucide-react";
 import { Logo, useServerName } from "./Logo";
 import { api, mediaUrl } from "../api/client";
 import type { Library, Page } from "../api/types";
@@ -30,6 +30,7 @@ const ADMIN_LINKS = [
   { to: "/admin/libraries", icon: FolderOpen, label: "admin.libraries.title" },
   { to: "/admin/users", icon: Users, label: "admin.users.title" },
   { to: "/admin/review", icon: SearchCheck, label: "admin.review.title" },
+  { to: "/admin/series-merge", icon: Combine, label: "admin.seriesMerge.title" },
   { to: "/admin/jobs", icon: ListChecks, label: "admin.jobs.title" },
   { to: "/admin/transcode", icon: Cpu, label: "admin.transcode.title" },
   { to: "/admin/nodes", icon: Network, label: "admin.nodes.title" },

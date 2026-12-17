@@ -19,6 +19,7 @@ mod jobs;
 mod livetv;
 mod logs;
 mod maintenance;
+mod merge;
 mod metadata;
 mod metrics;
 mod mkv;
