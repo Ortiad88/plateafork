@@ -520,6 +520,12 @@ button.admin-library__badge { cursor: pointer; }
 .row-scroll__arrow--prev { left: -10px; }
 .row-scroll__arrow--next { right: -10px; }
 @media (hover: none) { .row-scroll__arrow { display: none; } }
+/* Schede delle stagioni: frecce più piccole, dentro la barra */
+.row-scroll--seasons { min-width: 0; max-width: 100%; }
+.row-scroll--seasons .row-scroll__arrow { top: calc(50% - 17px); width: 34px; height: 34px; }
+.row-scroll--seasons .row-scroll__arrow svg { width: 18px; height: 18px; }
+.row-scroll--seasons .row-scroll__arrow--prev { left: 4px; }
+.row-scroll--seasons .row-scroll__arrow--next { right: 4px; }
 
 /* Novità più votate: solo il titolo, più grande; il numero si allinea al fondo della locandina */
 .home-top__num { margin-bottom: 36px; }

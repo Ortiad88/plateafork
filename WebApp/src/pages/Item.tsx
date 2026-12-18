@@ -520,11 +520,11 @@ export default function ItemPage() {
           <section className="title__section">
             <div className="title__section-head">
               <h2>{t("item.episodeList")}{episodes && <small>{t("item.episodes", { count: episodes.length })}</small>}</h2>
-              <div className="title__seasons" role="tablist" aria-label={t("item.seasonsLabel")}>
+              <Row base="title__seasons" wrap="row-scroll--seasons" role="tablist" aria-label={t("item.seasonsLabel")}>
                 {seasons.map((s) => (
                   <button key={s.id} role="tab" aria-selected={s.id === currentSeason} className={s.id === currentSeason ? "is-on" : undefined} onClick={() => setSeason(s.id)}>{s.title}</button>
                 ))}
-              </div>
+              </Row>
             </div>
             <div className="title__episodes">
               {episodeRows.map((row) => {
