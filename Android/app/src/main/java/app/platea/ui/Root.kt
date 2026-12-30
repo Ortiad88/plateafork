@@ -267,7 +267,7 @@ fun Main(start: String = "home") {
         }
         // Fork: nuova versione dell'app pubblicata sul server.
         UpdatePrompt()
-        if (tv) ExitPrompt(atHome = route == "home")
+        ExitPrompt(atHome = route == "home")
     }
 }
 

@@ -21,7 +21,7 @@ import app.platea.ui.components.PrimaryButton
 import app.platea.ui.components.SecondaryButton
 import app.platea.ui.theme.tokens
 
-/** Fork: sulla TV, Indietro dalla Home chiede conferma invece di chiudere subito l'app. */
+/** Fork: Indietro dalla Home chiede conferma invece di chiudere subito l'app. */
 @Composable
 fun ExitPrompt(atHome: Boolean) {
     val activity = LocalContext.current as Activity
