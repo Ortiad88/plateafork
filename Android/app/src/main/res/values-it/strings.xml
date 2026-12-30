@@ -276,6 +276,8 @@
     <string name="kind_series_short">Serie</string>
     <string name="close">Chiudi</string>
     <string name="player_subtitle_loading">Sottotitoli in preparazione: compaiono appena pronti</string>
+    <string name="exit_title">Vuoi uscire da Medusa?</string>
+    <string name="exit">Esci</string>
     <string name="update_title">Aggiornamento disponibile</string>
     <string name="update_body">È disponibile Medusa %1$s (ora hai la %2$s).</string>
     <string name="update_now">Aggiorna</string>
